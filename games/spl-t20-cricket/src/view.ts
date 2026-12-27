@@ -2,7 +2,7 @@ import * as T from "three";
 import { ground, player, part, shadow } from "./stadium";
 import {
   release,
-  impact,
+  arrival,
   flight,
   stations,
   type Delivery,
@@ -74,7 +74,7 @@ export function view(
   ball.add(seam);
   const shade = shadow(scene, 0.092);
   const marker = new T.Mesh(
-    new T.RingGeometry(0.14, 0.18, 40),
+    new T.RingGeometry(0.21, 0.31, 40),
     new T.MeshBasicMaterial({ color: 0xffea55 }),
   );
   marker.rotation.x = -Math.PI / 2;
@@ -84,6 +84,28 @@ export function view(
     new T.MeshBasicMaterial({ color: 0xff2299 }),
   );
   scene.add(dot);
+  const arrow = new T.ArrowHelper(
+    new T.Vector3(0, 0, -1),
+    new T.Vector3(),
+    5,
+    0xffe16a,
+    0.9,
+    0.55,
+  );
+  scene.add(arrow);
+  const shaft = part(scene, "#ffe267", 0, 0, 0, 0.085, 0.02, 4.2);
+  shaft.material.emissive.set(0xf8b82d);
+  const tracker = new T.Mesh(
+    new T.RingGeometry(0.105, 0.131, 36),
+    new T.MeshBasicMaterial({
+      color: 0xffe653,
+      depthTest: false,
+      transparent: true,
+      opacity: 0.88,
+    }),
+  );
+  tracker.renderOrder = 5;
+  scene.add(tracker);
   function draw(
     d: Delivery,
     time: number,
@@ -91,7 +113,9 @@ export function view(
     index: number,
     quality: number,
     debug = false,
+    aim?: number,
   ) {
+    keeper.root.visible = index !== 0;
     const width = canvas.clientWidth,
       height = canvas.clientHeight,
       ratio = [0.67, 1, Math.min(2, window.devicePixelRatio)][quality];
@@ -102,7 +126,7 @@ export function view(
       renderer.setPixelRatio(ratio);
       renderer.setSize(width, height, false);
     }
-    const at = impact - (d.effort ? 0.045 : 0),
+    const at = arrival(d),
       delta = time - at;
     const contact = flight(d, at);
     const run = Math.min(time, release);
@@ -144,6 +168,16 @@ export function view(
           ? event.path(Math.min(delta, event.end))
           : flight(d, time);
     ball.position.set(p.x, p.y, p.z);
+    arrow.visible = shaft.visible = aim !== undefined;
+    if (aim !== undefined) {
+      const direction = new T.Vector3(Math.sin(aim), 0, -Math.cos(aim));
+      arrow.position.set(contact.x, 0.065, 8.45);
+      arrow.setDirection(direction);
+      shaft.position.copy(arrow.position).addScaledVector(direction, 2.1);
+      shaft.rotation.y = -aim;
+    }
+    tracker.visible = time >= release && (!event || delta < event.end);
+    tracker.position.copy(ball.position);
     ball.rotation.x = time * 24;
     shade.position.set(p.x, 0.022, p.z);
     shade.material.opacity = 0.62 / (1 + p.y);
@@ -153,6 +187,12 @@ export function view(
       d.length,
     );
     marker.visible = time < at;
+    marker.scale.setScalar(index === 2 ? 1.65 : 1);
+    marker.rotation.x = index === 2 ? -Math.PI * 0.32 : -Math.PI / 2;
+    marker.position.y = index === 2 ? 0.35 : 0.02;
+    marker.material.depthTest = false;
+    marker.renderOrder = 4;
+
     const swing =
       delta < 0
         ? Math.max(-0.68, delta / 0.22)
@@ -212,8 +252,15 @@ export function view(
       camera.aspect = w / height;
       camera.fov = camera.aspect < 0.8 ? 65 : 44;
       camera.updateProjectionMatrix();
+      if (width <= 760)
+        camera.setViewOffset(w, height, 0, height * 0.135, w, height);
+      else camera.clearViewOffset();
       camera.position.set(x, y, z);
       camera.lookAt(tx, ty, tz);
+      tracker.quaternion.copy(camera.quaternion);
+      tracker.scale.setScalar(
+        Math.max(0.7, camera.position.distanceTo(ball.position) * 0.061),
+      );
       renderer.setViewport(left, 0, w, height);
       renderer.setScissor(left, 0, w, height);
       renderer.render(scene, camera);
@@ -222,22 +269,30 @@ export function view(
     if (index === 6) {
       render(3, 0.65, 9, 0, 0.4, 9, width / 2);
       render(-3, 0.65, -9, 0, 0.4, -9, width / 2, width / 2);
-    } else if (event && !event.missed && delta > 0.14 && index === 0) {
-      const blend = Math.min(1, (delta - 0.14) * 2);
-      render(
-        1.2 + p.x * 0.67 * blend,
-        3.4 + blend * 6,
-        15 + (p.z - 9) * 0.65 * blend,
-        p.x,
-        p.y,
-        p.z,
-      );
+    } else if (
+      event &&
+      !event.missed &&
+      delta > 0 &&
+      (index === 0 || index === 2)
+    ) {
+      const blend = T.MathUtils.smoothstep(delta, 0, 0.65);
+      const from =
+        index === 2 ? [-1.75, 3.25, -21, 0, 1, 6] : [1.1, 2.1, 14, 0, 1.04, 4];
+      const follow = new T.Vector3(p.x, Math.max(p.y, 0.6), p.z);
+      const offset = new T.Vector3(p.x - contact.x, 0, p.z - contact.z)
+        .normalize()
+        .multiplyScalar(-10);
+      const eye = follow.clone().add(offset);
+      eye.y += 5;
+      eye.lerp(new T.Vector3(...from.slice(0, 3)), 1 - blend);
+      follow.lerp(new T.Vector3(...from.slice(3)), 1 - blend);
+      render(eye.x, eye.y, eye.z, follow.x, follow.y, follow.z);
     } else if (index === 1) render(-0.14, 1.63, 8.63, 0, 0.17, 4);
-    else if (index === 2) render(-2, 3.5, -22, 0, 1, 6);
+    else if (index === 2) render(-1.75, 3.25, -21, 0, 1, 6);
     else if (index === 3) render(23, 22, 28, 0, 0, 0);
     else if (index === 4) render(0.31, 0.77, 10.04, 0, 0.42, -3);
     else if (index === 5) render(0.91, 0.1, 6, 0, 0.64, 9);
-    else render(1.55, 3.4, 15, 0, 0.56, 4);
+    else render(1.1, 2.1, 14, 0, 1.04, 4);
   }
   return {
     draw,

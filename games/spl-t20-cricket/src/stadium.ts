@@ -1,3 +1,4 @@
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import * as T from "three";
 import { random } from "./physics/match";
 const cube = new T.BoxGeometry(),
@@ -30,6 +31,9 @@ export function ground(scene: T.Scene, night: boolean) {
   const key = new T.DirectionalLight(night ? 0xe1eeff : 0xffe1b3, 2);
   key.position.set(-25, 48, 22);
   scene.add(key);
+  const rim = new T.DirectionalLight(0xc6ecff, 2.2);
+  rim.position.set(10, 9, -18);
+  scene.add(rim);
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 2048;
   const ctx = canvas.getContext("2d")!;
@@ -54,7 +58,24 @@ export function ground(scene: T.Scene, night: boolean) {
   grass.material.map = map;
   const strip = part(scene, "#c3a477", 0, -0.014, 0, 3.05, 0.04, 22.5);
   strip.material.roughness = 0.94;
-  part(scene, "#bc9e73", 0, 0.007, 0, 0.95, 0.004, 22);
+  const dirt = document.createElement("canvas");
+  dirt.width = 384;
+  dirt.height = 2048;
+  const soil = dirt.getContext("2d")!;
+  soil.fillStyle = "#f6e7ce";
+  soil.fillRect(0, 0, 384, 2048);
+  for (let i = 0; i < 85000; i++) {
+    const x = random(i * 5) * 384,
+      y = random(i + 104) * 2048;
+    const worn = Math.abs(x - 192) < 61 || Math.abs(y - 1024) > 800;
+    soil.fillStyle =
+      i % 3 === 0 ? "#ffffff68" : worn ? "#50290536" : "#58361719";
+    soil.fillRect(x, y, 1 + random(i + 889) * 4, random(i + 445) * 7);
+  }
+  const pitchMap = new T.CanvasTexture(dirt);
+  pitchMap.colorSpace = T.SRGBColorSpace;
+  pitchMap.anisotropy = 8;
+  strip.material.map = pitchMap;
   for (const sign of [-1, 1]) {
     for (const z of [10.06, 8.84])
       part(scene, "white", 0, 0.013, z * sign, 3.6, 0.006, 0.045);
@@ -121,34 +142,66 @@ export function ground(scene: T.Scene, night: boolean) {
     new T.MeshBasicMaterial({ color: 0xabcde2 }),
     1,
   );
-  const crowd = new T.InstancedMesh(cube, new T.MeshStandardMaterial(), 12000);
-  let count = 0;
-  for (let row = 0; row < 16; row++)
-    for (let i = 0; i < 750; i++) {
-      if (i % 30 < 3 || random(i + row * 750) < 0.12) continue;
-      const a = (i * 2 * Math.PI) / 750,
-        r = 70 + row * 0.79 + (row >= 8 ? 6 : 0);
-      dummy.position.set(
-        Math.sin(a) * r,
-        1.8 + row * 0.72 + (row >= 8 ? 2.4 : 0),
-        Math.cos(a) * r,
-      );
-      dummy.rotation.y = a;
-      dummy.scale.set(0.44, 0.65 + random(count) * 0.35, 0.45);
-      dummy.updateMatrix();
-      crowd.setMatrixAt(count, dummy.matrix);
-      crowd.setColorAt(
-        count,
-        new T.Color(
-          [0x197e93, 0xff7254, 0xebe8db, 0x203556, 0x849fbe][
-            Math.floor(random(count) * 5)
-          ],
-        ),
-      );
-      count++;
+  // Banked terraces with individual seated silhouettes and stair aisles.
+  const fans = document.createElement("canvas");
+  fans.width = 2048;
+  fans.height = 512;
+  const seats = fans.getContext("2d")!;
+  seats.fillStyle = "#101a2b";
+  seats.fillRect(0, 0, 2048, 512);
+  for (let row = 0; row < 13; row++) {
+    const y = 24 + row * 39;
+    seats.fillStyle = "#293648";
+    seats.fillRect(0, y + 22, 2048, 4);
+    for (let col = 0; col < 64; col++) {
+      const id = row * 64 + col;
+      const x = col * 32 + 16 + random(id) * 7 - 3;
+      if (col % 32 < 2) {
+        seats.fillStyle = "#67727e";
+        seats.fillRect(col * 32, y + 22, 32, 8);
+        continue;
+      }
+      if (random(id + 432) < 0.065) continue;
+      const top = y + random(id + 968) * 9 - 5;
+      seats.fillStyle = [
+        "#176b86",
+        "#872c2b",
+        "#dad9d3",
+        "#234159",
+        "#89909e",
+        "#23304b",
+        "#dea557",
+        "#243452",
+      ][Math.floor(random(id + 321) * 8)];
+      seats.beginPath();
+      seats.roundRect(x - 13, top - 3, 26, 25, 8);
+      seats.fill();
+      seats.fillStyle = ["#ac7258", "#6f4639", "#d8a085", "#9e6d52"][id % 4];
+      seats.beginPath();
+      seats.arc(x, top - 9, 8, 0, Math.PI * 2);
+      seats.fill();
+      seats.fillStyle = "#161a22";
+      seats.beginPath();
+      seats.arc(x, top - 11, 8, Math.PI, 2 * Math.PI);
+      seats.fill();
     }
-  crowd.count = count;
-  scene.add(crowd);
+  }
+  const texture = new T.CanvasTexture(fans);
+  texture.colorSpace = T.SRGBColorSpace;
+  texture.wrapS = T.RepeatWrapping;
+  texture.repeat.x = 13;
+  for (const [radius, y] of [
+    [69, 4.35],
+    [76, 11.9],
+  ]) {
+    const bank = new T.Mesh(
+      new T.CylinderGeometry(radius + 5, radius, 6.2, 144, 1, true),
+      new T.MeshBasicMaterial({ map: texture, side: T.BackSide }),
+    );
+    bank.position.y = y;
+    scene.add(bank);
+  }
+  ring(75, 8, 9.4, 1.1, 0.3, 52, new T.MeshBasicMaterial({ map: ads }));
   for (const z of [-69, 69]) part(scene, "#182037", 0, 4, z, 12, 8, 0.4);
   for (let i = 0; i < 6; i++) {
     const a = ((i + 0.5) * Math.PI) / 3,
@@ -180,19 +233,104 @@ export function player(scene: T.Scene, kit: string, batting = false) {
   scene.add(root);
   const navy = "#12203a",
     skin = "#995538";
-  part(root, kit, 0, 1.18, 0, 0.43, 0.54, 0.29);
-  part(root, navy, 0, 0.91, 0, 0.41, 0.16, 0.28);
+  const jersey = new T.LatheGeometry(
+    [
+      [0.173, 0.89],
+      [0.184, 0.95],
+      [0.165, 1.06],
+      [0.2, 1.26],
+      [0.225, 1.38],
+      [0.19, 1.43],
+      [0.095, 1.48],
+    ].map(([x, y]) => new T.Vector2(x, y)),
+    24,
+  );
+  part(root, kit, 0, 0, 0, 1, 1, 0.69, jersey);
+  part(root, skin, 0, 1.49, 0, 0.082, 0.14, 0.082, cylinder);
+  part(root, navy, 0, 1.46, 0, 0.119, 0.056, 0.108, cylinder);
+  for (const side of [-1, 1]) {
+    part(root, kit, side * 0.204, 1.37, 0, 0.091, 0.084, 0.1, sphere);
+    part(root, navy, side * 0.056, 1.628, -0.128, 0.016, 0.011, 0.01, sphere);
+    part(root, skin, side * 0.132, 1.59, 0, 0.023, 0.044, 0.023, sphere);
+  }
+  part(root, "#38251f", 0, 1.54, -0.018, 0.119, 0.091, 0.124, sphere);
+  part(root, skin, 0, 1.59, -0.135, 0.024, 0.034, 0.028, sphere);
+  if (batting) {
+    for (let j = 0; j < 3; j++) {
+      const bar = new T.Mesh(
+        new T.TorusGeometry(0.17, 0.005, 5, 24, Math.PI),
+        new T.MeshStandardMaterial({ color: 0xb5c5ce }),
+      );
+      bar.rotation.x = -Math.PI / 2;
+      bar.position.y = 1.515 + j * 0.04;
+      root.add(bar);
+    }
+    const badge = document.createElement("canvas");
+    badge.width = badge.height = 256;
+    const pen = badge.getContext("2d")!;
+    pen.fillStyle = "white";
+    pen.textAlign = "center";
+    pen.font = "900 43px Arial";
+    pen.fillText("SPL", 128, 58);
+    pen.font = "900 170px Arial";
+    pen.fillText("17", 128, 209);
+    const mark = new T.Mesh(
+      new T.PlaneGeometry(0.24, 0.29),
+      new T.MeshBasicMaterial({
+        map: new T.CanvasTexture(badge),
+        transparent: true,
+      }),
+    );
+    mark.position.set(0, 1.23, 0.15);
+    root.add(mark);
+  }
+
+  part(
+    root,
+    navy,
+    0,
+    0.91,
+    0,
+    0.41,
+    0.16,
+    0.28,
+    new RoundedBoxGeometry(1, 1, 1, 3, 0.27),
+  );
   part(root, skin, 0, 1.61, 0, 0.137, 0.17, 0.14, sphere);
   part(root, navy, 0, 1.71, 0, 0.162, 0.119, 0.17, sphere);
   part(root, navy, 0, 1.69, -0.14, 0.29, 0.028, 0.17);
-  part(root, "#f4efdb", 0, 1.31, 0, 0.44, 0.04, 0.3);
+
   const legs = [-1, 1].map((s) => {
     const leg = new T.Group();
     root.add(leg);
     leg.position.set(0.125 * s, 0.9, 0);
     part(leg, navy, 0, -0.41, 0, 0.092, 0.79, 0.102, cylinder);
-    if (batting) part(leg, "#eae6d7", 0, -0.59, -0.067, 0.164, 0.44, 0.11);
-    part(leg, "white", 0, -0.84, -0.05, 0.17, 0.11, 0.29);
+    if (batting)
+      part(
+        leg,
+        "#eae6d7",
+        0,
+        -0.59,
+        -0.067,
+        0.164,
+        0.44,
+        0.11,
+        new RoundedBoxGeometry(1, 1, 1, 3, 0.21),
+      );
+    part(
+      leg,
+      "white",
+      0,
+      -0.84,
+      -0.05,
+      0.17,
+      0.11,
+      0.29,
+      new RoundedBoxGeometry(1, 1, 1, 3, 0.32),
+    );
+    if (batting)
+      for (const y of [-0.47, -0.69])
+        part(leg, "#e6ecf8", 0, y, 0, 0.102, 0.047, 0.119, cylinder);
     return leg;
   });
   const arms = [-1, 1].map((s) => [

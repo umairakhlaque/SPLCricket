@@ -4,9 +4,11 @@ First playable 3D quick match. Use Node 22.18+ and npm. Run `npm ci`, then `npm 
 
 ## Controls
 
-Choose two teams and who bats first. Space starts each ball. A/D change the batting angle before the run-up. Press J for a drive, K to loft or L for a reverse-direction ground shot just before the timing line reaches the right edge. Default seed 42 starts with a yorker. Aim at 31° and press J about 2.15 seconds after Space to score four. Leave it to see a wicket.
+Choose Bat first or Bowl first from the illustrated menu. Match settings lets you change the teams and switch to manual timing. The opening artwork was generated with ImageGen for SPL and encoded as JPEG.
 
-When bowling, use A/D for line and W/S for length before Space. Z/X/V select seam, away or in. Shift toggles effort. The opposing batter plays automatically. Fielding is automatic. C cycles cameras and G cycles resolution presets. Space skips a replay or advances from a result. R repeats a completed delivery. Exit discards the match.
+Batting defaults to assisted timing. Use A/D to steer the yellow arrow and J/K/L to select drive, loft or ramp before Space. In manual mode press Space first and play your shot as the timing line enters the stripes. The default cover drive scores four on the first delivery.
+
+When bowling, use A/D for line and W/S for length. Z/X/V select seam, away or in. Set power using the slider or Q/E before Space. The displayed speed ranges from 90 to 150 km/h. Shift toggles full power. The opposing batter plays automatically. Fielding is automatic. C cycles cameras and G cycles resolution presets. Space skips a replay or advances from a result. R repeats a completed delivery. Exit discards the match.
 
 ## Scope
 

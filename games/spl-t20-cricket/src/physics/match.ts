@@ -6,6 +6,7 @@ export type Delivery = {
   weather: string;
   variation: number;
   effort: boolean;
+  power?: number;
   line: number;
   length: number;
 };
@@ -13,8 +14,13 @@ export function random(seed: number) {
   const x = Math.sin(seed * 78.233 + 3) * 43758.5453;
   return x - Math.floor(x);
 }
+export function arrival(d: Delivery) {
+  return d.power === undefined
+    ? impact - (d.effort ? 0.045 : 0)
+    : release + (17.6 * 3.6) / (90 + 0.6 * d.power);
+}
 export function flight(d: Delivery, time: number) {
-  const duration = impact - release - (d.effort ? 0.045 : 0);
+  const duration = arrival(d) - release;
   const t = Math.max(0, time - release);
   const u = t / duration;
   const bounce = (d.length + 9) / 17.6;
@@ -57,7 +63,7 @@ export const stations = [
   [-49, -38],
 ];
 export function resolve(d: Delivery, shot: Shot) {
-  const at = impact - (d.effort ? 0.045 : 0);
+  const at = arrival(d);
   const contact = flight(d, at);
   const wicket = flight(d, at + (1.46 * (at - release)) / 17.6);
   const missed = Math.abs(shot.timing) > 0.112 || Math.abs(contact.x) > 0.53;

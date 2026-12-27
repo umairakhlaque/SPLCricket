@@ -4,6 +4,7 @@ import teams from "../../games/spl-t20-cricket/src/teams_spl.json";
 import roster from "../../games/spl-t20-cricket/src/players_150.json";
 import { cameras, qualities, view } from "../../games/spl-t20-cricket/src/view";
 import {
+  arrival,
   random,
   score,
   innings,
@@ -24,6 +25,7 @@ const defaults = {
   overs: 3,
   first: "Bat",
   seed: 42,
+  assist: true,
 };
 type Setup = typeof defaults;
 function Game({ setup, exit }: { setup: Setup; exit: () => void }) {
@@ -39,6 +41,10 @@ function Game({ setup, exit }: { setup: Setup; exit: () => void }) {
     target: 0,
     variation: 0,
     angle: 0,
+    power: 75,
+    stroke: "j",
+    length: 8.05,
+    line: 0,
     team: setup.home,
   });
   const command = useRef((key: string) => {});
@@ -55,7 +61,7 @@ function Game({ setup, exit }: { setup: Setup; exit: () => void }) {
       setup.lighting === "Night Floodlights",
     );
     let stage = "Ready",
-      cam = 0,
+      cam = team === setup.home ? 0 : 2,
       q = 1,
       message = "",
       angle = 0.54,
@@ -65,6 +71,8 @@ function Game({ setup, exit }: { setup: Setup; exit: () => void }) {
       shot: Shot | null = null,
       event: ReturnType<typeof resolve> | null = null;
     let d: Delivery;
+    let power = 75,
+      stroke = "j";
     function reset() {
       const seed = setup.seed + state.balls + target * 101;
       d = {
@@ -74,6 +82,7 @@ function Game({ setup, exit }: { setup: Setup; exit: () => void }) {
         variation: state.balls % 3,
         length: state.balls % 3 === 0 ? 8.05 : 5 + random(seed) * 1.6,
         effort: false,
+        power: team === setup.home ? undefined : power,
       };
       stage = "Ready";
       time = 0;
@@ -105,6 +114,10 @@ function Game({ setup, exit }: { setup: Setup; exit: () => void }) {
             : 0,
         target,
         variation: d.variation,
+        power,
+        stroke,
+        line: d.line,
+        length: d.length,
         angle,
         team,
       });
@@ -127,6 +140,7 @@ function Game({ setup, exit }: { setup: Setup; exit: () => void }) {
         }
         target = state.runs + 1;
         team = rival();
+        cam = team === setup.home ? 0 : 2;
         state = innings();
         world.dispose();
         world = view(
@@ -144,8 +158,14 @@ function Game({ setup, exit }: { setup: Setup; exit: () => void }) {
       if (stage === "Ready") {
         if (key === "a" || key === "d") {
           const sign = key === "a" ? -1 : 1;
-          if (team === setup.home) angle += sign * 0.18;
-          else d.line = Math.max(-0.45, Math.min(0.45, d.line + sign * 0.08));
+          if (team === setup.home) {
+            angle = Math.max(-1.48, Math.min(1.48, angle + sign * 0.135));
+            if (stroke === "l") stroke = "j";
+          } else
+            d.line = Math.max(
+              -0.45,
+              Math.min(0.45, d.line + (cam === 2 ? -sign : sign) * 0.08),
+            );
         }
         if (team !== setup.home) {
           if (key === "w" || key === "s")
@@ -155,16 +175,28 @@ function Game({ setup, exit }: { setup: Setup; exit: () => void }) {
             );
           if (["z", "x", "v"].includes(key))
             d.variation = ["z", "x", "v"].indexOf(key);
-          if (key === "shift") d.effort = !d.effort;
+          if (key === "shift") power = power === 100 ? 75 : 100;
+          if (key === "q" || key === "e")
+            power = Math.min(100, Math.max(0, power + (key === "q" ? -5 : 5)));
+          if (key.startsWith("power:")) power = Number(key.slice(6));
+          d.power = power;
         }
+        if (team === setup.home && ["j", "k", "l"].includes(key)) stroke = key;
         if (key === " ") {
+          if (team === setup.home && setup.assist)
+            shot = {
+              kind: stroke.toUpperCase(),
+              angle: stroke === "l" ? 2.4 : angle,
+              timing: 0,
+            };
           stage = "Live";
           start = performance.now();
           if (team !== setup.home)
             shot = {
               kind: random(d.seed + 13) > 0.76 ? "K" : "J",
               angle: (random(d.seed + 29) - 0.5) * 3,
-              timing: (random(d.seed + 5) - 0.5) * 0.25 + (d.effort ? 0.02 : 0),
+              timing:
+                (random(d.seed + 5) - 0.5) * 0.25 + (power - 50) * 0.00065,
             };
         }
       } else if (
@@ -188,7 +220,7 @@ function Game({ setup, exit }: { setup: Setup; exit: () => void }) {
       update();
     };
     function keyboard(e: KeyboardEvent) {
-      if (e.repeat) return;
+      if (e.repeat && !["a", "d", "w", "s", "q", "e"].includes(e.key)) return;
       if (e.key === " ") e.preventDefault();
       command.current(e.key.toLowerCase());
     }
@@ -198,7 +230,7 @@ function Game({ setup, exit }: { setup: Setup; exit: () => void }) {
     function tick(now: number) {
       if (stage === "Live" || stage === "Replay") {
         time = ((now - start) / 1000) * (stage === "Replay" ? 0.35 : 1);
-        const at = impact - (d.effort ? 0.045 : 0);
+        const at = arrival(d);
         if (!event && time >= at)
           event = resolve(d, shot ?? { kind: "J", angle, timing: 1 });
         if (event && time >= at + event.end + 0.35) {
@@ -222,6 +254,9 @@ function Game({ setup, exit }: { setup: Setup; exit: () => void }) {
         cam,
         q,
         time,
+        angle,
+        stroke,
+        d.variation,
         d.line,
         d.length,
         stage,
@@ -230,7 +265,19 @@ function Game({ setup, exit }: { setup: Setup; exit: () => void }) {
         surface.clientHeight,
       ].join("/");
       if (signature !== last) {
-        world.draw(d, time, event, cam, q);
+        world.draw(
+          d,
+          time,
+          event,
+          cam,
+          q,
+          false,
+          team === setup.home && stage === "Ready"
+            ? setup.assist && stroke === "l"
+              ? 2.4
+              : angle
+            : undefined,
+        );
         last = signature;
       }
       frame = requestAnimationFrame(tick);
@@ -247,6 +294,22 @@ function Game({ setup, exit }: { setup: Setup; exit: () => void }) {
     <button onClick={() => command.current(key)}>{label}</button>
   );
   const { score: s, stage, team } = hud;
+  const ready = stage === "Ready",
+    live = stage === "Live",
+    batting = hud.bat;
+  const direction =
+    hud.stroke === "l" && setup.assist
+      ? "Ramp"
+      : Math.abs(hud.angle) < 0.14
+        ? "Straight drive"
+        : hud.angle > 0
+          ? hud.angle > 1
+            ? "Square cut"
+            : "Cover drive"
+          : hud.angle < -1
+            ? "Pull"
+            : "On drive";
+  const options = ["Seam", "Outswing", "Inswing"];
   return (
     <main>
       <canvas ref={canvas} />
@@ -254,17 +317,6 @@ function Game({ setup, exit }: { setup: Setup; exit: () => void }) {
         <b className="brand">
           SPL<span> T20</span>
         </b>
-        {press(cameras[hud.cam] + "  ·  C", "c")}
-        {press(qualities[hud.q] + "  ·  G", "g")}
-        <button onClick={exit}>Exit</button>
-      </header>
-      {hud.message && (
-        <h2>
-          {stage === "Replay" ? "▶ REPLAY  ·  " : ""}
-          {hud.message}
-        </h2>
-      )}
-      <footer>
         <section>
           <strong style={{ color: teams[team].color }}>
             {teams[team].code}
@@ -278,48 +330,141 @@ function Game({ setup, exit }: { setup: Setup; exit: () => void }) {
           <span>{roster[team * 15 + Math.min(10, s.striker)].name} *</span>
           {hud.target > 0 && <span>Target {hud.target}</span>}
         </section>
-        <nav>
-          {stage === "Ready" ? (
+        <select
+          aria-label="Camera"
+          value={hud.cam}
+          disabled={stage === "Replay"}
+          onChange={(e) => {
+            const count = (Number(e.target.value) - hud.cam + 7) % 7;
+            for (let i = 0; i < count; i++) command.current("c");
+          }}
+        >
+          {cameras.map((name, i) => (
+            <option key={name} value={i}>
+              {name} · C
+            </option>
+          ))}
+        </select>
+        {press(qualities[hud.q] + " · G", "g")}
+        <button onClick={exit}>Exit</button>
+      </header>
+      {hud.message && (
+        <h2>
+          {stage === "Replay" ? "▶ REPLAY · " : ""}
+          {hud.message}
+        </h2>
+      )}
+      {(ready || live) && (
+        <div className="guide">
+          <div className="eyebrow">
+            {batting
+              ? setup.assist
+                ? "ASSISTED BATTING"
+                : "MANUAL BATTING"
+              : "BOWLING"}
+          </div>
+          {batting ? (
             <>
-              {hud.bat ? (
-                <>
-                  {press("A  ◀", "a")}
-                  {Math.round((hud.angle * 180) / Math.PI)}°{press("▶  D", "d")}
-                </>
-              ) : (
-                <>
-                  {["A", "W", "S", "D"].map((k) => (
-                    <button
-                      key={k}
-                      onClick={() => command.current(k.toLowerCase())}
-                    >
-                      {k}
-                    </button>
-                  ))}
-                  {press(
-                    ["Seam", "Away", "In"][hud.variation],
-                    ["x", "v", "z"][hud.variation],
-                  )}
-                </>
-              )}
-              {press(hud.bat ? "Face ball  ·  Space" : "Bowl  ·  Space", " ")}
-            </>
-          ) : stage === "Live" ? (
-            <>
-              <div className="track">
-                <i style={{ left: hud.meter * 100 + "%" }} />
+              <h3>{direction}</h3>
+              <div className="wheel">
+                <div
+                  style={{
+                    transform:
+                      "rotate(" +
+                      (hud.stroke === "l" && setup.assist ? 2.4 : hud.angle) +
+                      "rad)",
+                  }}
+                />
               </div>
-              {hud.bat ? (
-                <>
-                  {press("J  Drive", "j")}
-                  {press("K  Loft", "k")}
-                  {press("L  Ramp", "l")}
-                </>
-              ) : (
-                "Bowling"
+              {ready && (
+                <div className="row">
+                  {press("A  ◀", "a")} Aim {press("▶  D", "d")}
+                </div>
+              )}
+              <div className="row">
+                {["Drive", "Loft", "Ramp"].map((name, i) => (
+                  <button
+                    key={name}
+                    disabled={setup.assist ? !ready : !live}
+                    className={
+                      setup.assist && hud.stroke === "jkl"[i] ? "active" : ""
+                    }
+                    onClick={() => command.current("jkl"[i])}
+                  >
+                    {"JKL"[i]} {name}
+                  </button>
+                ))}
+              </div>
+              <div className="hint">
+                {setup.assist
+                  ? ready
+                    ? "Aim the arrow and choose a shot. Timing is automatic."
+                    : "Watch the ball follow your shot."
+                  : "Press J, K or L when the line enters the stripes."}
+              </div>
+              {!setup.assist && (
+                <div className="timing">
+                  <i style={{ left: hud.meter * 100 + "%" }} />
+                </div>
               )}
             </>
-          ) : stage === "Full time" ? (
+          ) : (
+            <>
+              <h3>
+                {options[hud.variation]} · {Math.round(90 + 0.6 * hud.power)}{" "}
+                km/h
+              </h3>
+              <label>
+                Power <b>{hud.power}%</b> · Q / E
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="5"
+                  disabled={!ready}
+                  value={hud.power}
+                  onChange={(e) => command.current("power:" + e.target.value)}
+                />
+              </label>
+              {ready && (
+                <>
+                  <div className="row">
+                    {options.map((name, i) => (
+                      <button
+                        key={name}
+                        className={hud.variation === i ? "active" : ""}
+                        onClick={() => command.current("zxv"[i])}
+                      >
+                        {"ZXV"[i]} {name}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="row">
+                    {press("A ◀", "a")}Line{press("D ▶", "d")}
+                  </div>
+                  <div className="row">
+                    {press("S −", "s")}
+                    {hud.length > 7.5
+                      ? "Yorker"
+                      : hud.length > 5
+                        ? "Full"
+                        : "Good length"}
+                    {press("W +", "w")}
+                  </div>
+                  <div className="hint">
+                    Move the yellow target, then set your pace.
+                  </div>
+                </>
+              )}
+            </>
+          )}
+          {ready &&
+            press(batting ? "Play ball   ·   Space" : "Bowl   ·   Space", " ")}
+        </div>
+      )}
+      {!ready && !live && (
+        <nav>
+          {stage === "Full time" ? (
             <button onClick={exit}>New match</button>
           ) : (
             <>
@@ -331,16 +476,17 @@ function Game({ setup, exit }: { setup: Setup; exit: () => void }) {
             </>
           )}
         </nav>
-      </footer>
+      )}
     </main>
   );
 }
 function App() {
   const [setup, set] = useState(defaults),
     [playing, play] = useState(false);
+  const [editing, edit] = useState(false);
   if (playing) return <Game setup={setup} exit={() => play(false)} />;
   function select(
-    key: keyof Setup,
+    key: Exclude<keyof Setup, "assist">,
     label: string,
     options: (string | number)[],
   ) {
@@ -371,48 +517,97 @@ function App() {
       </label>
     );
   }
+  function start(first: string) {
+    set({ ...setup, first });
+    play(true);
+  }
   return (
-    <article>
-      <div className="brand">
-        SPL<span> T20</span>
-      </div>
-      <p>SOLIHULL PREMIER LEAGUE</p>
-      <h1>Quick match</h1>
-      <aside>
-        {select(
-          "home",
-          "Your team",
-          teams.map((t) => t.name),
-        )}
-        {select(
-          "away",
-          "Opponent",
-          teams.map((t) => t.name),
-        )}
-        {select("first", "First innings", ["Bat", "Bowl"])}
-        {select("overs", "Overs", [3, 5, 10, 20])}
-        {select("pitch", "Pitch", ["Hard", "Green", "Dry", "Damp"])}
-        {select("weather", "Conditions", ["Dew", "Humid", "Clear"])}
-        {select("lighting", "Lighting", ["Night Floodlights", "Afternoon Sun"])}
-        <label>
-          Match seed
-          <input
-            type="number"
-            value={setup.seed}
-            onChange={(e) => set({ ...setup, seed: +e.target.value })}
-          />
-        </label>
-      </aside>
-      <button disabled={setup.home === setup.away} onClick={() => play(true)}>
-        {setup.home === setup.away
-          ? "Choose different teams"
-          : "Start match   →"}
-      </button>
-      <small>
-        Auto fielding · Aim before delivery. Play your shot as the timing line
-        reaches the striped zone.
-      </small>
-    </article>
+    <div className="hero">
+      {!editing ? (
+        <div className="intro">
+          <div className="eyebrow">SOLIHULL PREMIER LEAGUE</div>
+          <h1>
+            SPL <em>T20</em>
+            <br />
+            CRICKET
+          </h1>
+          <div className="match">
+            {teams[setup.home].code} <span>vs</span> {teams[setup.away].code}
+            　·　{setup.overs} overs
+          </div>
+          <div className="launch">
+            <button onClick={() => start("Bat")}>Bat first　↗</button>
+            <button onClick={() => start("Bowl")}>Bowl first　↗</button>
+          </div>
+          <button className="settings" onClick={() => edit(true)}>
+            Match settings　›
+          </button>
+        </div>
+      ) : (
+        <article>
+          <div className="brand">
+            SPL<span> T20</span>
+          </div>
+
+          <h3>Match settings</h3>
+          <aside>
+            {select(
+              "home",
+              "Your team",
+              teams.map((t) => t.name),
+            )}
+            {select(
+              "away",
+              "Opponent",
+              teams.map((t) => t.name),
+            )}
+            {select("first", "First innings", ["Bat", "Bowl"])}
+            {select("overs", "Overs", [3, 5, 10, 20])}
+            {select("pitch", "Pitch", ["Hard", "Green", "Dry", "Damp"])}
+            {select("weather", "Conditions", ["Dew", "Humid", "Clear"])}
+            {select("lighting", "Lighting", [
+              "Night Floodlights",
+              "Afternoon Sun",
+            ])}
+            <label>
+              Match seed
+              <input
+                type="number"
+                value={setup.seed}
+                onChange={(e) => set({ ...setup, seed: +e.target.value })}
+              />
+            </label>
+            <label>
+              Batting timing
+              <select
+                value={setup.assist ? "Auto" : "Manual"}
+                onChange={(e) =>
+                  set({ ...setup, assist: e.target.value === "Auto" })
+                }
+              >
+                <option>Auto</option>
+                <option>Manual</option>
+              </select>
+            </label>
+          </aside>
+          <button
+            disabled={setup.home === setup.away}
+            onClick={() => play(true)}
+          >
+            {setup.home === setup.away
+              ? "Choose different teams"
+              : "Start match   →"}
+          </button>
+          <button
+            className="settings"
+            disabled={setup.home === setup.away}
+            onClick={() => edit(false)}
+          >
+            Back to menu
+          </button>
+        </article>
+      )}
+    </div>
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);

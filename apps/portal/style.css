@@ -203,3 +203,271 @@ i {
     bottom: 1%;
   }
 }
+.hero {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  background:
+    linear-gradient(90deg, #020b1bf5 0%, #041126ad 32%, transparent 70%),
+    url("./cover.jpg") center/cover;
+}
+.intro {
+  padding: 6vh 7vw;
+}
+.eyebrow {
+  font: 800 clamp(11px, 1.1vw, 17px) system-ui;
+  letter-spacing: 0.19em;
+  color: #7df9dc;
+}
+.intro h1 {
+  font:
+    italic 1000 clamp(66px, 9.6vw, 175px)/0.89 Arial,
+    sans-serif;
+  letter-spacing: -0.075em;
+  margin: 3.4vh 0;
+  transform: scaleX(0.87);
+  transform-origin: left;
+}
+em {
+  color: #ff974e;
+}
+.match {
+  font-size: 20px;
+  font-weight: 750;
+  margin: 5vh 0 2vh;
+}
+.match span {
+  color: #9db4c9;
+  font-size: 0.75em;
+}
+.launch {
+  display: flex;
+  gap: 12px;
+}
+.launch button {
+  padding: 18px 25px;
+  font-size: 18px;
+}
+.launch button:first-child,
+.guide > button,
+.active {
+  background: #73f7ce;
+  color: #032332;
+}
+.settings {
+  background: none;
+  border: none;
+  padding-left: 0;
+  margin: 15px 0;
+  color: #cddce9;
+  text-align: left;
+}
+article {
+  background: #071628ed;
+  padding: 24px;
+  border-radius: 18px;
+  margin: 4vh 6vw;
+}
+article button {
+  margin: 12px 0 0;
+}
+header {
+  justify-content: flex-end;
+  gap: 8px;
+}
+header b {
+  margin: 0;
+}
+header section {
+  margin-right: auto;
+  min-height: 46px;
+  font-size: 14px;
+}
+header select {
+  width: auto;
+  margin: 0;
+}
+header button,
+header select,
+section {
+  background: #06192bef;
+}
+.guide,
+nav {
+  position: absolute;
+  right: 2vw;
+  bottom: 3vh;
+  background: linear-gradient(140deg, #091e36f7, #041123ed);
+  border: 1px solid #a4d6ed42;
+  border-radius: 16px;
+  padding: 18px;
+  width: clamp(275px, 23vw, 340px);
+  box-shadow: 0 8px 28px #02112540;
+}
+.guide .eyebrow {
+  font-size: 11px;
+}
+h3 {
+  font-size: 22px;
+  margin: 7px 0 12px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin-top: 9px;
+  font-size: 13px;
+}
+.row button {
+  padding: 10px 5px;
+  font-size: 12px;
+  flex: 1;
+}
+.row button:first-child:nth-last-child(2),
+.row button:nth-child(2):last-child {
+  max-width: 31%;
+}
+.guide > button {
+  width: 100%;
+  margin-top: 13px;
+  font-size: 16px;
+}
+.hint {
+  font-size: 13px;
+  color: #d6e3f1;
+  line-height: 1.4;
+  margin-top: 10px;
+}
+.wheel {
+  width: 100px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  margin: auto;
+  background:
+    repeating-radial-gradient(circle, #247c5840 0 13px, #c3ffe244 14px 15px),
+    linear-gradient(90deg, transparent 49%, #bfffd688 50%, transparent 51%),
+    #135a46;
+  border: 2px solid #b5ede5;
+  display: grid;
+  place-items: center;
+}
+.wheel div {
+  height: 84%;
+  width: 4px;
+  background: linear-gradient(#ffdc64 50%, transparent 50%);
+  position: relative;
+}
+.wheel div:before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: -6px;
+  border: 8px solid transparent;
+  border-bottom: 14px solid #ffdc64;
+  border-top: 0;
+}
+input[type="range"] {
+  padding: 0;
+  accent-color: #64f9c7;
+  width: 100%;
+  height: 28px;
+}
+.timing {
+  background:
+    linear-gradient(90deg, #395066 84%, transparent 84%),
+    repeating-linear-gradient(120deg, #139a79 0 3px, #98fbd3 3px 5px);
+  height: 14px;
+  margin-top: 14px;
+  position: relative;
+}
+nav {
+  width: auto;
+}
+h2 {
+  z-index: 2;
+}
+button:disabled {
+  opacity: 0.75;
+}
+@media (max-height: 690px) {
+  .wheel {
+    width: 58px;
+  }
+  .guide {
+    padding: 11px;
+  }
+  .row {
+    margin-top: 4px;
+  }
+  .hint {
+    margin-top: 4px;
+  }
+  .guide > button {
+    margin-top: 6px;
+  }
+}
+@media (max-width: 760px) {
+  .hero {
+    background-position: 65% center;
+    align-items: flex-end;
+    background-image:
+      linear-gradient(0deg, #021125 2%, #021125bf 40%, transparent 90%),
+      url("./cover.jpg");
+  }
+  .intro {
+    padding: 5vh 6vw;
+  }
+  .launch button {
+    padding: 14px;
+    font-size: 15px;
+  }
+  .guide {
+    width: 96%;
+    padding: 10px;
+    bottom: 1vh;
+  }
+  .wheel {
+    position: absolute;
+    right: 14px;
+    top: 5px;
+    width: 50px;
+  }
+  .guide h3 {
+    font-size: 16px;
+  }
+  .row {
+    margin-top: 4px;
+  }
+  .hint {
+    margin-top: 5px;
+    font-size: 12px;
+  }
+  .guide > button {
+    margin-top: 5px;
+    padding: 9px;
+  }
+  header {
+    justify-content: center;
+  }
+  header section {
+    font-size: 11px;
+    min-height: 34px;
+  }
+  header select,
+  header button {
+    font-size: 11px;
+    padding: 6px;
+  }
+  article {
+    margin: auto;
+    width: 96%;
+  }
+  aside {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  label {
+    min-width: 0;
+  }
+}
