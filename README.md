@@ -1,18 +1,19 @@
-# Solihull Premier League
+# Solihull Premier League · V4 development build
 
-First playable 3D quick match. Use Node 22.18+ and npm. Run `npm ci`, then `npm run dev` and open the printed URL. Use `npm test` for deterministic match checks and `npm run build` for type checking and the static dist folder. WebGL 2 is required.
+Use Node 24 or newer. Run `npm ci`, then `npm run dev`. Open the printed address in a WebGL 2 browser. Run `npm test`, `npm run build` and `node harness.mjs` for match checks, the production bundle and two 240 Hz JSON traces. The Vite dev and preview servers host the in-memory room endpoint. Static hosting supports local play only.
 
-## Controls
+## Playing
 
-Choose Bat first or Bowl first from the illustrated menu. Match settings lets you change the teams and switch to manual timing. The opening artwork was generated with ImageGen for SPL and encoded as JPEG.
+Bat first and Bowl first start quick friendlies. Full match & settings opens the lobby, mixer and competition selector. Select the pitch, weather, numeric conditions, quality, team, fielding and timing options. Call the toss and lock eleven players including the opening bowler. Space skips the entrance.
 
-Batting defaults to assisted timing. Use A/D to steer the yellow arrow and J/K/L to select drive, loft or ramp before Space. In manual mode press Space first and play your shot as the timing line enters the stripes. The default cover drive scores four on the first delivery.
-
-When bowling, use A/D for line and W/S for length. Z/X/V select seam, away or in. Set power using the slider or Q/E before Space. The displayed speed ranges from 90 to 150 km/h. Shift toggles full power. The opposing batter plays automatically. Fielding is automatic. C cycles cameras and G cycles resolution presets. Space skips a replay or advances from a result. R repeats a completed delivery. Exit discards the match.
+- Aim with A/D. W/S adjusts footwork. Assisted timing accepts J for drive, K for loft and L for an unconventional shot before Space. In Manual, press a shot key as the timing stripe arrives. Hold Shift for extra elevation. Call runs with Enter or Space after contact and cancel with B or Backspace before crossing.
+- Bowling uses A/D for line, W/S for length, Q/E for power, T for pace or spin, O for crease side, P for field and Z/X/C for variation. Shift toggles effort. Press Space to start and again around 89% of the run-up to time release. Let it run for automatic release. Manual fielding lets WASD adjust the intercept, F request a dive and Q/E select a throw end.
+- Use the camera menu or C outside bowling setup. G cycles quality. V appeals, R opens review after a result or during replay. Scrub the timeline and Space to advance. Log downloads the match to JSON. Mixer sliders reach mute at zero. Browser speech provides commentary where available.
+- Two clients on the same server can queue with the same overs. Select a move and lock it. The server computes outcomes with equal player parameters. Bot fallback takes 25 seconds. A missing client has 30 seconds of grace with its current session. Rooms are ephemeral. League fixtures involving other teams use seeded outcomes.
 
 ## Scope
 
-The current game covers two innings against a computer opponent. Runs between wickets use elapsed time. Ball flight, catches and articulated shapes are simplified. Split End Review shows two creases. Manual dives, dismissals by run-out or stumping, DRS, league play, network play, gamepads, audio, account services and WebGPU are pending.
+V4 uses stylized procedural characters. Shot families, dive and throw controls, crowd reactions, air and pitch effects, running checks and umpire calls are approximations. The review waveform is synthetic. The revised-target helper accepts an external target. The online mode uses turn submissions and omits the full local ceremony and review flow. The original opening artwork was generated with ImageGen and encoded as JPEG.
 
 ## Asset record
 

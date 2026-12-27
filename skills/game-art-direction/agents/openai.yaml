@@ -1,0 +1,4 @@
+interface:
+  display_name: "Game Art Direction"
+  short_description: "Improve lighting, animation and gameplay clarity"
+  default_prompt: "Use $game-art-direction to inspect a football catch at full speed and frame by frame. Fix slipping fingers and show me the same catch before and after."

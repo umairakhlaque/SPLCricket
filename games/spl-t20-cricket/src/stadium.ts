@@ -24,12 +24,29 @@ export function part(
   parent.add(m);
   return m;
 }
-export function ground(scene: T.Scene, night: boolean) {
+export function ground(
+  scene: T.Scene,
+  night: boolean,
+  home: string,
+  away: string,
+) {
   scene.background = new T.Color(night ? "#081432" : "#91c8ed");
   scene.fog = new T.FogExp2(night ? 0x132447 : 0xbad8e7, 0.004);
   scene.add(new T.HemisphereLight(0xe7f4ff, 0xc0b198, night ? 1.55 : 1.85));
   const key = new T.DirectionalLight(night ? 0xe1eeff : 0xffe1b3, 2);
   key.position.set(-25, 48, 22);
+  key.castShadow = true;
+  Object.assign(key.shadow.camera, {
+    left: -16,
+    right: 16,
+    top: 20,
+    bottom: -20,
+    near: 1,
+    far: 110,
+  });
+  key.shadow.camera.updateProjectionMatrix();
+  key.shadow.mapSize.set(1536, 1536);
+  key.shadow.normalBias = 0.012;
   scene.add(key);
   const rim = new T.DirectionalLight(0xc6ecff, 2.2);
   rim.position.set(10, 9, -18);
@@ -56,8 +73,13 @@ export function ground(scene: T.Scene, night: boolean) {
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = 8;
   grass.material.map = map;
+  grass.receiveShadow = true;
+  grass.material.roughness = night ? 0.61 : 0.91;
   const strip = part(scene, "#c3a477", 0, -0.014, 0, 3.05, 0.04, 22.5);
+  strip.receiveShadow = true;
   strip.material.roughness = 0.94;
+  for (const x of [-5, 5])
+    part(scene, "#9d975f", x, -0.017, 0, 3, 0.04, 22).material.roughness = 0.88;
   const dirt = document.createElement("canvas");
   dirt.width = 384;
   dirt.height = 2048;
@@ -227,6 +249,33 @@ export function ground(scene: T.Scene, night: boolean) {
       light.material.emissive.set(0xffffff);
     }
   }
+
+  const crowd = new T.InstancedMesh(
+    new T.SphereGeometry(1, 5, 4),
+    new T.MeshStandardMaterial(),
+    2200,
+  );
+  const seat = new T.Object3D();
+  for (let i = 0; i < crowd.count; i++) {
+    const a = ((i % 1100) * Math.PI) / 550,
+      r = i < 1100 ? 69 : 76;
+    seat.position.set(
+      r * Math.sin(a),
+      (i < 1100 ? 1.62 : 9.2) + random(i) * 0.25,
+      r * Math.cos(a),
+    );
+    seat.scale.set(0.175, 0.31, 0.18);
+    seat.updateMatrix();
+    crowd.setMatrixAt(i, seat.matrix);
+    crowd.setColorAt(
+      i,
+      new T.Color(random(i + 72) > 0.5 ? home : away).multiplyScalar(
+        0.35 + random(i) * 0.65,
+      ),
+    );
+  }
+  scene.add(crowd);
+  return { crowd, grass, key };
 }
 export function player(scene: T.Scene, kit: string, batting = false) {
   const root = new T.Group();

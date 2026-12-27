@@ -5,6 +5,7 @@ import {
   arrival,
   flight,
   stations,
+  formation,
   type Delivery,
   type resolve,
 } from "./physics/match";
@@ -17,6 +18,8 @@ export const cameras = [
   "Stump",
   "Ultra-Low Pitch",
   "Split End Review",
+  "Batting Broadcast",
+  "Ball Follow",
 ];
 export const qualities = ["Low", "Medium", "High"];
 export function view(
@@ -32,7 +35,17 @@ export function view(
   });
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(44, 1, 0.025, 230);
-  ground(scene, night);
+  const { crowd, grass, key } = ground(scene, night, home, away);
+  renderer.shadowMap.type = T.PCFSoftShadowMap;
+  const projection = new T.Group();
+  scene.add(projection);
+  const dots = new T.InstancedMesh(
+    new T.SphereGeometry(0.055, 8, 6),
+    new T.MeshBasicMaterial({ color: 0xffce32 }),
+    100,
+  );
+  projection.add(dots);
+  const sample = new T.Object3D();
   const posts = new T.ObjectLoader().parse(wicket);
   scene.add(posts);
   posts.position.z = 10.06;
@@ -106,6 +119,47 @@ export function view(
   );
   tracker.renderOrder = 5;
   scene.add(tracker);
+  for (const obj of [...people.map((p) => p.root), bat, posts, other])
+    obj.traverse((child) => {
+      if (child instanceof T.Mesh) child.castShadow = true;
+    });
+  const trophy = new T.Group();
+  scene.add(trophy);
+  part(trophy, "#0d2448", 0, 0.16, 0, 2, 0.32, 1.3);
+  part(
+    trophy,
+    "#d69930",
+    0,
+    0.49,
+    0,
+    0.19,
+    0.35,
+    0.19,
+    new T.CylinderGeometry(1, 0.55, 1, 32),
+  );
+  part(
+    trophy,
+    "#fff2cd",
+    0,
+    1.01,
+    0,
+    0.36,
+    0.72,
+    0.36,
+    new T.CylinderGeometry(1, 0.36, 1, 36),
+  );
+  for (const side of [-1, 1])
+    part(
+      trophy,
+      "#efb54a",
+      side * 0.35,
+      1.05,
+      0,
+      1,
+      1,
+      1,
+      new T.TorusGeometry(0.18, 0.035, 8, 32),
+    );
   function draw(
     d: Delivery,
     time: number,
@@ -114,7 +168,31 @@ export function view(
     quality: number,
     debug = false,
     aim?: number,
+    phase = "",
   ) {
+    trophy.visible = phase === "MATCH_END";
+    renderer.shadowMap.enabled = quality > 0;
+    grass.material.roughness = 0.91 - (d.dewFactor ?? 0.5) * 0.35;
+    const review = phase === "APPEAL_AND_DRS" && index === 6;
+    projection.visible = review;
+    if (review)
+      for (let i = 0; i < 100; i++) {
+        const position = flight(
+          d,
+          release + ((arrival(d) - release) * 1.083 * i) / 99,
+        );
+        sample.position.set(position.x, position.y, position.z);
+        sample.updateMatrix();
+        dots.setMatrixAt(i, sample.matrix);
+      }
+    if (review) dots.instanceMatrix.needsUpdate = true;
+    crowd.position.y = review
+      ? 0
+      : event && event.runs >= 4 && time > event.at
+        ? 0.32 * Math.abs(Math.sin(time * 11))
+        : time > 1
+          ? 0.08 * Math.sin(time * 7)
+          : 0;
     keeper.root.visible = index !== 0;
     const width = canvas.clientWidth,
       height = canvas.clientHeight,
@@ -127,11 +205,17 @@ export function view(
       renderer.setSize(width, height, false);
     }
     const at = arrival(d),
-      delta = time - at;
+      delta = Math.abs(time - at) < 1e-9 ? 0 : time - at;
     const contact = flight(d, at);
-    const run = Math.min(time, release);
-    bowler.root.position.set(-0.74, 0, -17 + 5 * run);
+    const run = phase === "WALK_OUT" ? 0 : Math.min(time, release);
+    bowler.root.position.set(d.around ? 0.26 : -0.74, 0, -17 + 5 * run);
     bowler.root.rotation.y = Math.PI;
+    bowler.root.position.y =
+      0.115 * Math.sin(Math.PI * T.MathUtils.clamp((time - 1.26) / 0.34, 0, 1));
+    bowler.reach(
+      1,
+      new T.Vector3(0.29, 1.04 + 0.37 * Math.sin(run * 12), -0.31),
+    );
     // The bowler faces +Z. Local +Z cancels forward motion during stance.
     bowler.legs.forEach((leg, i) => {
       const phase = (run * 2.5 + i * 0.5 + 0.23) % 1;
@@ -167,6 +251,20 @@ export function view(
         : event && delta >= 0
           ? event.path(Math.min(delta, event.end))
           : flight(d, time);
+    if (event && d.pickup !== undefined && delta > d.pickup) {
+      const stop = event.path(d.pickup),
+        end = d.throwEnd ?? 10.06;
+      const duration =
+        0.38 +
+        Math.hypot(stop.x, stop.z - end) /
+          (18 + (d.field?.armStrength ?? 75) * 0.18);
+      const fraction = T.MathUtils.clamp((delta - d.pickup) / duration, 0, 1);
+      p.x = stop.x * (1 - fraction);
+      p.z = stop.z + (end - stop.z) * fraction;
+      p.y = 0.06 + Math.sin(Math.PI * fraction) * 2 + 0.5 * fraction;
+    }
+    ball.visible = shade.visible =
+      phase !== "WALK_OUT" && phase !== "MATCH_END";
     ball.position.set(p.x, p.y, p.z);
     arrow.visible = shaft.visible = aim !== undefined;
     if (aim !== undefined) {
@@ -176,7 +274,8 @@ export function view(
       shaft.position.copy(arrow.position).addScaledVector(direction, 2.1);
       shaft.rotation.y = -aim;
     }
-    tracker.visible = time >= release && (!event || delta < event.end);
+    tracker.visible =
+      phase !== "WALK_OUT" && time >= release && (!event || delta < event.end);
     tracker.position.copy(ball.position);
     ball.rotation.x = time * 24;
     shade.position.set(p.x, 0.022, p.z);
@@ -186,7 +285,11 @@ export function view(
       0.02,
       d.length,
     );
-    marker.visible = time < at;
+    marker.visible =
+      time < at &&
+      (time === 0
+        ? aim === undefined
+        : time > release - 0.36 + (d.bowl?.controlRating ?? 75) * 0.002);
     marker.scale.setScalar(index === 2 ? 1.65 : 1);
     marker.rotation.x = index === 2 ? -Math.PI * 0.32 : -Math.PI / 2;
     marker.position.y = index === 2 ? 0.35 : 0.02;
@@ -204,35 +307,81 @@ export function view(
     const gripHeight =
       0.96 + (contact.y + sweetSpot - 0.96) * Math.exp(-delta * delta * 30);
     batter.root.position.set(-0.33 + contact.x, 0, 8.98);
-    bat.position.set(contact.x, gripHeight, contact.z + 0.036 + 0.029);
+    batter.root.rotation.y = -0.38 + Math.max(0, swing) * 0.65;
+    batter.legs[0].position.z = -0.17 - (d.foot ?? 0);
+    batter.legs[1].position.z = 0.16;
+    bat.position.set(
+      contact.x + (event?.missed && delta >= 0 ? 0.22 : 0),
+      gripHeight,
+      contact.z + 0.036 + 0.029,
+    );
     bat.rotation.x = swing * 1.95;
     for (let i = 0; i < 2; i++) {
       const grip = bat.localToWorld(new T.Vector3(0, -0.055 - i * 0.12, 0));
       batter.reach(i, batter.root.worldToLocal(grip));
     }
+    partner.root.position.z = -9;
+    if (d.runsCalled && delta > 0) {
+      const progress = Math.min(
+        d.runsCalled,
+        delta / (3.2 - (d.bat?.runningSpeed ?? 75) * 0.012),
+      );
+      const distance = 1 - Math.abs(1 - (progress % 2));
+      batter.root.position.z -= distance * 18;
+      bat.position.z -= distance * 18;
+      partner.root.position.z += distance * 18;
+      batter.legs[0].rotation.x = Math.sin(progress * 32) * 0.48;
+      batter.legs[1].rotation.x = -batter.legs[0].rotation.x;
+    }
     dot.visible = debug;
     dot.position.copy(bat.localToWorld(new T.Vector3(0, -sweetSpot, -0.029)));
     field.forEach(({ root, legs }, i) => {
-      const [x, z] = stations[i];
+      const [x, z] = (event?.positions ?? formation(d.preset))[i];
       root.position.set(x, 0, z);
+      root.rotation.x = 0;
       if (event && event.fielder === i) {
-        const stop = event.path(event.end);
+        const stop = event.path(d.pickup ?? event.end);
         const fraction = T.MathUtils.clamp(
-          (delta - 0.25) / Math.max(0.01, event.end - 0.25),
+          (delta - 0.25) / Math.max(0.01, (d.pickup ?? event.end) - 0.25),
           0,
           1,
         );
         root.position.lerp(new T.Vector3(stop.x, 0, stop.z + 0.3), fraction);
+        for (const move of d.moves ?? [])
+          if (move.time <= time) {
+            root.position.x += move.x * 0.3;
+            root.position.z += move.z * 0.3;
+          }
+        if (
+          event.result === "Caught" ||
+          (d.diveAt !== undefined && time >= d.diveAt)
+        ) {
+          const dive = T.MathUtils.smoothstep(fraction, 0.7, 1);
+          root.rotation.x = -dive * 1.2;
+          root.position.y = dive * 0.32;
+        }
         legs[0].rotation.x =
           fraction < 1 ? Math.sin(Math.max(0, delta) * 15) * 0.5 : 0;
         legs[1].rotation.x = -legs[0].rotation.x;
       } else legs[0].rotation.x = legs[1].rotation.x = 0;
       root.rotation.y = Math.atan2(root.position.x, root.position.z - 9);
     });
+    if (phase === "WALK_OUT") {
+      const distance = 62 * (1 - Math.min(1, time / 7));
+      batter.root.position.x += distance;
+      bat.position.x += distance;
+      batter.legs[0].rotation.x = Math.sin(time * 12) * 0.46;
+      batter.legs[1].rotation.x = -batter.legs[0].rotation.x;
+    } else if (!d.runsCalled || delta <= 0)
+      batter.legs[0].rotation.x = batter.legs[1].rotation.x = 0;
     people.forEach(({ root }, i) =>
       shadows[i].position.set(root.position.x, 0.018, root.position.z),
     );
     posts.children.slice(3).forEach((bail, i) => {
+      const broken =
+        event?.bailFrame != null && Math.round(time * 240) >= event.bailFrame;
+      if (bail instanceof T.Mesh)
+        bail.material.emissive.set(broken ? 0xff1100 : 0x000000);
       bail.position.y =
         0.72 +
         (event?.result === "Bowled" && delta > 0.045
@@ -266,7 +415,12 @@ export function view(
       renderer.render(scene, camera);
     }
     renderer.setScissorTest(true);
-    if (index === 6) {
+    if (trophy.visible) render(1.1, 1.3, 3, 0, 0.85, 0);
+    else if (phase === "WALK_OUT")
+      render(batter.root.position.x + 4, 1.6, 12, batter.root.position.x, 1, 9);
+    else if (index === 7) render(-4, 2.3, 13, 0, 1, 7);
+    else if (index === 8) render(p.x + 3, p.y + 3, p.z + 6, p.x, p.y, p.z);
+    else if (index === 6) {
       render(3, 0.65, 9, 0, 0.4, 9, width / 2);
       render(-3, 0.65, -9, 0, 0.4, -9, width / 2, width / 2);
     } else if (
@@ -305,6 +459,7 @@ export function view(
           if (o instanceof T.InstancedMesh) o.dispose();
         }
       });
+      key.shadow.dispose();
       renderer.dispose();
     },
   };

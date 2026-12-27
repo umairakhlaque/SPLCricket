@@ -38,3 +38,28 @@ assert.equal(flight(delivery, release).z, -9);
 console.log(
   "Boundary, bowled, replay sampling, strike rotation and release passed",
 );
+import { handle } from "./rooms.mjs";
+import { tournament } from "./apps/portal/cup.ts";
+const one = handle({ join: 3 }, 0),
+  two = handle({ join: 3 }, 1);
+const move = { kind: "J", angle: 0.54, power: 75, variation: 0 };
+assert.equal(handle({ ...one, turn: 0, move, runs: 999 }, 2).state.runs, 0);
+assert.equal(handle({ ...two, turn: 0, move }, 3).turn, 1);
+assert.equal(handle({ ...two, turn: 0, move }, 4).turn, 1);
+assert.equal(handle({ ...one, emote: "custom" }, 5000).emote, undefined);
+assert(handle(one, 6000).grace > 0);
+assert.match(handle(one, 31000).end, /disconnect/);
+const single = handle({ join: 5 }, 1);
+assert(handle(single, 25002).bot);
+assert.equal(tournament(0, 1, "5-Team", 42, [true, true, true]).winner, 0);
+assert.equal(tournament(0, 1, "10-Team", 42, Array(12).fill(true)).winner, 0);
+assert.equal(
+  score(
+    innings(),
+    resolve({ ...delivery, error: 0.5 }, { kind: "J", angle: 0, timing: 1 }),
+  ).freeHit,
+  true,
+);
+console.log(
+  "Room validation, grace, fallback, tournaments and free hit passed",
+);
