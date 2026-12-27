@@ -1,3 +1,10 @@
+import {
+  aim,
+  sectors,
+  releaseGauge,
+  runCall,
+  runPosition,
+} from "../../games/spl-t20-cricket/src/controls";
 import { Online } from "./Online";
 import { tournament } from "./cup";
 import { Ceremony, presets } from "./Ceremony";
@@ -44,6 +51,17 @@ const defaults = {
   preset: presets[0],
 };
 type Setup = typeof defaults;
+function lockedNotice(locked: boolean, n: number) {
+  return locked ? (
+    <strong>
+      {Math.abs(n - 0.5) > 0.4
+        ? "NO BALL"
+        : Math.abs(n - 0.5) <= 0.08
+          ? "Perfect release"
+          : "Off centre"}
+    </strong>
+  ) : null;
+}
 function Game({
   setup,
   exit,
@@ -68,7 +86,10 @@ function Game({
     foot: 0,
     calls: 0,
     manual: 0,
+    canRun: false,
     locked: false,
+    needle: 0.5,
+    runLabel: "",
     progress: 0,
     limit: setup.overs * 6,
     review: undefined as ReturnType<typeof resolve>["drs"] | undefined,
@@ -87,7 +108,7 @@ function Game({
     variation: 0,
     angle: 0,
     power: 75,
-    stroke: "j",
+    stroke: "a",
     length: 8.05,
     line: 0,
     team: setup.home,
@@ -128,13 +149,22 @@ function Game({
       event: ReturnType<typeof resolve> | null = null;
     let power = 75,
       angle = 0.54,
-      stroke = "j",
+      stroke = "a",
       foot = 0,
       preset = setup.preset,
       spin = false,
       around = false,
       effort = false,
       loft = false;
+    const arrows = new Set<string>();
+    let lastS = -Infinity,
+      needle = 0.5,
+      runLabel = "";
+    function clearKeys() {
+      arrows.clear();
+      lastS = -Infinity;
+      loft = false;
+    }
     let calls = 0,
       manual = 0,
       dive = false,
@@ -172,6 +202,8 @@ function Game({
             : spin,
         preset,
         foot,
+        name: striker.name,
+        number: striker.number,
         bat: striker.ratings,
         bowl: pace.ratings,
         field: player(rival(), (state.balls + 4) % 11).ratings,
@@ -193,6 +225,10 @@ function Game({
       shot = null;
       message = "";
       calls = manual = 0;
+      lastS = -Infinity;
+      needle = 0.5;
+      runLabel = "";
+      arrows.clear();
       dive = thrown = locked = false;
       last = "";
     }
@@ -251,7 +287,10 @@ function Game({
         foot,
         calls,
         manual,
+        canRun: !!d.runner,
         locked,
+        needle,
+        runLabel,
         progress: time,
         limit,
         review: event?.drs,
@@ -382,7 +421,7 @@ function Game({
       if (team === setup.home && setup.assist)
         shot = {
           kind: stroke.toUpperCase(),
-          angle: stroke === "l" ? 2.4 : angle,
+          angle,
           timing:
             state.balls === 0
               ? 0
@@ -399,7 +438,42 @@ function Game({
           timing: (random(d.seed + 5) - 0.5) * 0.25 + (power - 50) * 0.00065,
         };
     }
+    function gauge(now: number) {
+      const reading = releaseGauge(Math.max(0, now - start) / 1000);
+      needle = reading.needle;
+      power = d.power = reading.power;
+      d.error = reading.error;
+    }
     function action(key: string) {
+      if (stage === "Power") {
+        if (key === "a" || key === " ") {
+          gauge(performance.now());
+          locked = true;
+          begin();
+          if (shot) shot.timing *= Math.max(0.16, 1 - Math.abs(d.error!) * 2.5);
+        }
+        return;
+      }
+      if (
+        team === setup.home &&
+        (stage === "Ready" || (stage === "Live" && !event))
+      ) {
+        if (key.startsWith("arrow")) {
+          const direction = aim(arrows.size ? arrows : new Set([key]));
+          if (direction !== undefined) {
+            angle = direction;
+            d.foot = foot = Math.sin(angle) * 0.12;
+            if (shot) shot.angle = angle;
+          }
+          return;
+        }
+        if (["a", "s", "d"].includes(key)) {
+          stroke = key;
+          if (shot && setup.assist) shot.kind = key.toUpperCase();
+          if (stage === "Ready" || setup.assist) return;
+        }
+      }
+
       if (key.startsWith("camera:")) {
         cam = Number(key.slice(7));
         if (stage === "Ready") snapshot = cam;
@@ -434,24 +508,25 @@ function Game({
       }
       if (stage === "Ready") {
         const batting = team === setup.home;
-        if (key === "a" || key === "d") {
-          const sign = key === "a" ? -1 : 1;
-          if (batting) {
-            angle += sign * 0.135;
-            d.foot = foot = Math.sin(angle) * 0.12;
-            if (stroke === "l") stroke = "j";
-          } else
+        if (!batting) {
+          if (key === "a" || key === " ") {
+            stage = "Power";
+            phase = "LOCK_PACE";
+            start = performance.now();
+            gauge(start);
+            return;
+          }
+          if (key === "arrowleft" || key === "arrowright") {
+            const sign = key === "arrowright" ? 1 : -1;
             d.line = Math.max(
-              -0.75,
-              Math.min(0.75, d.line + (cam === 2 ? -sign : sign) * 0.08),
+              -0.9,
+              Math.min(0.9, d.line + (cam === 2 ? -sign : sign) * 0.08),
             );
-        }
-        if (key === "w" || key === "s") {
-          if (batting) d.foot = foot = key === "w" ? 0.1 : -0.1;
-          else
+          }
+          if (key === "arrowup" || key === "arrowdown")
             d.length = Math.max(
               1,
-              Math.min(8.3, d.length + (key === "w" ? 0.5 : -0.5)),
+              Math.min(8.3, d.length + (key === "arrowup" ? 0.45 : -0.45)),
             );
         }
         if (key === "p")
@@ -461,35 +536,20 @@ function Game({
           if (key === "o") d.around = around = !around;
           if (key === "t") d.spin = spin = !spin;
           if (key === "shift") d.effort = effort = !effort;
-          if (key === "q" || key === "e")
-            power = Math.min(100, Math.max(0, power + (key === "q" ? -5 : 5)));
-          if (key.startsWith("power:")) power = Number(key.slice(6));
-          d.power = power;
-        } else if (["j", "k", "l"].includes(key)) stroke = key;
+        }
         if (key === " ") begin();
         return;
       }
       if (stage === "Live") {
         if (
           !event &&
-          team !== setup.home &&
-          key === " " &&
-          !locked &&
-          performance.now() - start < release * 1000
-        ) {
-          d.error = (performance.now() - start) / 1000 - 1.42;
-          locked = true;
-          return;
-        }
-        if (
-          !event &&
           team === setup.home &&
-          ["j", "k", "l"].includes(key) &&
+          ["a", "s", "d"].includes(key) &&
           performance.now() - start < arrival(d) * 1000
         ) {
           shot = {
             kind: key.toUpperCase(),
-            angle: key === "l" ? 2.4 : angle,
+            angle,
             timing:
               Math.round((performance.now() - start) * 0.24) / 240 - arrival(d),
             loft,
@@ -498,16 +558,28 @@ function Game({
         }
         if (event && !event.missed) {
           if (team === setup.home) {
-            if ([" ", "enter"].includes(key)) {
-              calls = Math.min(3, calls + 1);
-              d.runsCalled = calls;
+            if (event.runs >= 4 || event.result === "Caught") return;
+            const now = performance.now();
+            if (key === "s") {
+              if (now - lastS > 340) {
+                lastS = now;
+                return;
+              }
+              lastS = -Infinity;
+              key = "enter";
             }
-            if (
-              ["b", "backspace"].includes(key) &&
-              time - event.at < (calls - 0.5) * 2.5
-            ) {
-              calls--;
-              d.runsCalled = calls;
+            if ([" ", "enter", "b", "backspace"].includes(key)) {
+              const legs = (d.runner ??= []);
+              runCall(
+                legs,
+                Math.max(0, (now - start) / 1000 - event.at),
+                3.2 - (d.bat?.runningSpeed ?? 75) * 0.012,
+                key === "b" || key === "backspace",
+              );
+              const last = legs.at(-1);
+              calls = d.runsCalled = last?.to ?? 0;
+              runLabel =
+                last && last.to < last.from ? "Returning" : "Run " + calls;
             }
           } else if (setup.fielding === "Manual") {
             if (["w", "a", "s", "d"].includes(key)) {
@@ -573,6 +645,16 @@ function Game({
     };
     function keyboard(e: KeyboardEvent) {
       const key = e.key.toLowerCase();
+      if (key.startsWith("arrow")) {
+        e.preventDefault();
+        if (e.type === "keyup") {
+          arrows.delete(key);
+          return;
+        }
+        arrows.add(key);
+        if (!e.repeat || team !== setup.home) command.current(key);
+        return;
+      }
       if (key === "shift" && team === setup.home) {
         loft = e.type === "keydown";
         if (shot && !event && stage === "Live") shot.loft = loft;
@@ -581,12 +663,18 @@ function Game({
       }
       if (
         e.type === "keyup" ||
-        (e.repeat && !["a", "d", "w", "s", "q", "e"].includes(key))
+        (e.repeat &&
+          !(
+            team !== setup.home &&
+            stage === "Live" &&
+            ["a", "d", "w", "s"].includes(key)
+          ))
       )
         return;
       if ([" ", "backspace", "enter"].includes(key)) e.preventDefault();
       command.current(key);
     }
+    window.addEventListener("blur", clearKeys);
     window.addEventListener("keydown", keyboard);
     window.addEventListener("keyup", keyboard);
     function simulate() {
@@ -621,6 +709,10 @@ function Game({
           d.pickup = event.end;
           d.throwEnd = 10.06;
           if (team !== setup.home) d.runsCalled = event.runs;
+          else {
+            d.runner = [];
+            d.runsCalled = 0;
+          }
         }
       } else if (event) {
         phase = "FIELDING_AND_RUNNING";
@@ -633,18 +725,30 @@ function Game({
               (18 + (d.field?.armStrength ?? 75) * 0.18)
           : 0.35;
         if (time >= event.at + event.end + returnTime) {
-          if (!event.missed && event.runs < 4 && !event.noBall) {
+          if (
+            !event.missed &&
+            event.runs < 4 &&
+            (!event.noBall || team === setup.home)
+          ) {
             if (
               team === setup.home &&
               d.runsCalled !== undefined &&
               event.result !== "Caught"
             ) {
-              const safe = Math.floor(
-                (time - event.at) / (3.2 - (d.bat?.runningSpeed ?? 75) * 0.012),
+              const position = runPosition(
+                d.runner ?? [],
+                time - event.at,
+                3.2 - (d.bat?.runningSpeed ?? 75) * 0.012,
               );
-              event.runs = Math.min(calls, safe);
-              event.result = calls > safe ? "Run out" : event.runs + " runs";
-              if (calls > safe) {
+              const safe = Math.floor(position + 0.0001);
+              event.runs = Math.min(calls, safe) + Number(event.noBall);
+              event.result =
+                Math.abs(position - calls) > 0.001
+                  ? "Run out"
+                  : event.noBall
+                    ? "No ball"
+                    : event.runs + " runs";
+              if (event.result === "Run out") {
                 event.bailFrame = step;
                 event.end = time - event.at;
               }
@@ -699,19 +803,19 @@ function Game({
         const key = pad.buttons[7]?.pressed
           ? " "
           : pad.buttons[0]?.pressed
-            ? "j"
+            ? "a"
             : pad.buttons[3]?.pressed
-              ? "k"
+              ? "s"
               : pad.buttons[1]?.pressed
-                ? "l"
+                ? "d"
                 : Math.abs(pad.axes[0]) > 0.55
                   ? pad.axes[0] < 0
-                    ? "a"
-                    : "d"
+                    ? "arrowleft"
+                    : "arrowright"
                   : Math.abs(pad.axes[1]) > 0.55
                     ? pad.axes[1] < 0
-                      ? "w"
-                      : "s"
+                      ? "arrowup"
+                      : "arrowdown"
                     : "";
         if (key && buttons !== key) command.current(key);
         buttons = key;
@@ -719,6 +823,9 @@ function Game({
       if (stage === "Live") {
         const goal = Math.floor((now - start) * 0.24);
         while (stage === "Live" && step < goal) simulate();
+        update();
+      } else if (stage === "Power") {
+        gauge(now);
         update();
       } else if (stage === "Walk") {
         time = Math.max(0, (now - start) / 1000);
@@ -759,11 +866,7 @@ function Game({
           cam,
           q,
           false,
-          team === setup.home && stage === "Ready"
-            ? setup.assist && stroke === "l"
-              ? 2.4
-              : angle
-            : undefined,
+          team === setup.home && stage === "Ready" ? angle : undefined,
           phase,
         );
         last = signature;
@@ -774,6 +877,7 @@ function Game({
     frame = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(frame);
+      window.removeEventListener("blur", clearKeys);
       window.removeEventListener("keydown", keyboard);
       window.removeEventListener("keyup", keyboard);
       world.dispose();
@@ -790,18 +894,7 @@ function Game({
   const ready = stage === "Ready",
     live = stage === "Live",
     batting = hud.bat;
-  const direction =
-    hud.stroke === "l" && setup.assist
-      ? "Ramp"
-      : Math.abs(Math.sin(hud.angle)) < 0.14 && Math.cos(hud.angle) > 0
-        ? "Straight drive"
-        : hud.angle > 0
-          ? hud.angle > 1
-            ? "Square cut"
-            : "Cover drive"
-          : hud.angle < -1
-            ? "Pull"
-            : "On drive";
+  const direction = sectors[(Math.round((hud.angle * 4) / Math.PI) + 8) % 8];
   const options = hud.spin
     ? ["Leg break", "Googly", "Flipper"]
     : ["Seam", "Outswing", "Inswing"];
@@ -1000,6 +1093,20 @@ function Game({
           {hud.message}
         </h2>
       )}
+      {stage === "Power" && (
+        <div className="guide release">
+          <div className="eyebrow">BOWLING · LOCK PACE</div>
+          <h3>{hud.pace} km/h</h3>
+          <div className="gauge">
+            <span>No ball</span>
+            <span>Fastest</span>
+            <span>No ball</span>
+            <i style={{ top: hud.needle * 100 + "%" }} />
+          </div>
+          <p>Stop the needle in the middle.</p>
+          {press("A · Release", "a")}
+        </div>
+      )}
       {(ready || live) && (
         <div className="guide">
           <div className="eyebrow">
@@ -1029,57 +1136,64 @@ function Game({
           {live &&
             hud.phase === "FIELDING_AND_RUNNING" &&
             (batting ? (
-              <div className="row">
-                {press("Run " + hud.calls, "enter")}
-                {press("Cancel", "b")}
-              </div>
+              hud.canRun && (
+                <div className="row">
+                  {press(hud.runLabel || "S S · Run", "enter")}
+                  {press("Recall", "b")}
+                </div>
+              )
             ) : setup.fielding === "Manual" ? (
               <div>WASD chase · F dive · Q / E throw · {hud.manual} steps</div>
             ) : null)}
-          {live && !batting && hud.phase === "RUN_UP_AND_RELEASE" && (
-            <div>
-              {hud.locked ? "Locked" : "Space at 89% · release"}
-              <meter min="0" max="1.6" value={hud.progress} />
-            </div>
-          )}
+          {!batting && lockedNotice(hud.locked, hud.needle)}
           {batting ? (
             <>
               <h3>{direction}</h3>
               <div className="wheel">
                 <div
                   style={{
-                    transform:
-                      "rotate(" +
-                      (hud.stroke === "l" && setup.assist ? 2.4 : hud.angle) +
-                      "rad)",
+                    transform: "rotate(" + hud.angle + "rad)",
                   }}
                 />
               </div>
               {ready && (
                 <div className="row">
-                  {press("A  ◀", "a")} Aim {press("▶  D", "d")}
+                  {["←", "↑", "↓", "→"].map((label, i) => (
+                    <button
+                      key={label}
+                      onClick={() =>
+                        command.current(
+                          ["arrowleft", "arrowup", "arrowdown", "arrowright"][
+                            i
+                          ],
+                        )
+                      }
+                    >
+                      {label}
+                    </button>
+                  ))}
                 </div>
               )}
               <div className="row">
-                {["Drive", "Loft", "Ramp"].map((name, i) => (
+                {["Normal", "Punch", "Hard"].map((name, i) => (
                   <button
                     key={name}
-                    disabled={setup.assist ? !ready : !live}
-                    className={
-                      setup.assist && hud.stroke === "jkl"[i] ? "active" : ""
-                    }
-                    onClick={() => command.current("jkl"[i])}
+                    disabled={live && hud.phase === "FIELDING_AND_RUNNING"}
+                    className={hud.stroke === "asd"[i] ? "active" : ""}
+                    onClick={() => command.current("asd"[i])}
                   >
-                    {"JKL"[i]} {name}
+                    {"ASD"[i]} {name}
                   </button>
                 ))}
               </div>
               <div className="hint">
-                {setup.assist
-                  ? ready
-                    ? "A/D aim · W/S footwork · Hold Shift to loft. Timing is automatic."
-                    : "Watch the ball follow your shot."
-                  : "Press J, K or L when the line enters the stripes."}
+                {live && hud.phase === "FIELDING_AND_RUNNING" && !hud.canRun
+                  ? "Wait for the result"
+                  : setup.assist
+                    ? ready
+                      ? "Arrows aim · ↑ + → cover · Double S to run or recall."
+                      : "Double S to run. Repeat before halfway to recall, or after reaching the crease to turn."
+                    : "Aim with arrows. Press A, S or D in the stripes. Double S to run or recall."}
               </div>
               {!setup.assist && (
                 <div className="timing">
@@ -1092,18 +1206,11 @@ function Game({
               <h3>
                 {options[hud.variation]} · {hud.pace} km/h
               </h3>
-              <label>
-                Power <b>{hud.power}%</b> · Q / E
-                <input
-                  type="range"
-                  min="0"
-                  max="100"
-                  step="5"
-                  disabled={!ready}
-                  value={hud.power}
-                  onChange={(e) => command.current("power:" + e.target.value)}
-                />
-              </label>
+              <div className="hint">
+                {ready
+                  ? "Arrow keys move the target. A starts the needle."
+                  : "Power " + hud.power + "%"}
+              </div>
               {ready && (
                 <>
                   <div className="row">
@@ -1118,16 +1225,16 @@ function Game({
                     ))}
                   </div>
                   <div className="row">
-                    {press("A ◀", "a")}Line{press("D ▶", "d")}
+                    {press("←", "arrowleft")}Line{press("→", "arrowright")}
                   </div>
                   <div className="row">
-                    {press("S −", "s")}
+                    {press("↓", "arrowdown")}
                     {hud.length > 7.5
                       ? "Yorker"
                       : hud.length > 5
                         ? "Full"
                         : "Good length"}
-                    {press("W +", "w")}
+                    {press("↑", "arrowup")}
                   </div>
                   <div className="hint">
                     <div className="row">
@@ -1142,10 +1249,10 @@ function Game({
             </>
           )}
           {ready &&
-            press(batting ? "Play ball   ·   Space" : "Bowl   ·   Space", " ")}
+            press(batting ? "Play ball   ·   Space" : "A · Start needle", " ")}
         </div>
       )}
-      {!ready && !live && (
+      {!ready && !live && stage !== "Power" && (
         <nav>
           {stage === "Full time" ? (
             <button

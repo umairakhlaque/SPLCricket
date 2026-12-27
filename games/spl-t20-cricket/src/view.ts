@@ -1,3 +1,4 @@
+import { runPosition } from "./controls";
 import * as T from "three";
 import { ground, player, part, shadow } from "./stadium";
 import {
@@ -225,15 +226,7 @@ export function view(
         ? (phase - 0.23) * 2
         : 0.46 * Math.cos(Math.PI * recovery);
       const lift = planted ? 0 : 0.25 * Math.sin(Math.PI * recovery);
-      const ankle = new T.Vector3(0, -0.845 + lift, offset);
-      const [shin, shoe] = leg.children;
-      shoe.position.copy(ankle);
-      shin.position.copy(ankle).multiplyScalar(0.5);
-      shin.scale.y = ankle.length();
-      shin.quaternion.setFromUnitVectors(
-        new T.Vector3(0, -1, 0),
-        ankle.normalize(),
-      );
+      bowler.step(i, offset, lift);
     });
     const angle = Math.max(-2.4, Math.min(2.5, (time - release) * 9));
     const hand = new T.Vector3(
@@ -306,8 +299,11 @@ export function view(
     const sweetSpot = Math.max(0.65, 0.86 - contact.y);
     const gripHeight =
       0.96 + (contact.y + sweetSpot - 0.96) * Math.exp(-delta * delta * 30);
-    batter.root.position.set(-0.33 + contact.x, 0, 8.98);
-    batter.root.rotation.y = -0.38 + Math.max(0, swing) * 0.65;
+    batter.identify(d.name ?? "Hale", d.number ?? 1);
+    batter.root.position.set(-0.274 + contact.x, 0, 8.945);
+    batter.head.rotation.y = 0.45;
+    for (let i = 0; i < 2; i++) batter.step(i, 0, 0);
+    batter.root.rotation.set(-0.085, -0.56 + Math.max(0, swing) * 0.9, 0);
     batter.legs[0].position.z = -0.17 - (d.foot ?? 0);
     batter.legs[1].position.z = 0.16;
     bat.position.set(
@@ -315,24 +311,35 @@ export function view(
       gripHeight,
       contact.z + 0.036 + 0.029,
     );
-    bat.rotation.x = swing * 1.95;
+    bat.rotation.set(swing * 1.95, 0, 0);
     for (let i = 0; i < 2; i++) {
       const grip = bat.localToWorld(new T.Vector3(0, -0.055 - i * 0.12, 0));
       batter.reach(i, batter.root.worldToLocal(grip));
     }
     partner.root.position.z = -9;
-    if (d.runsCalled && delta > 0) {
-      const progress = Math.min(
-        d.runsCalled,
-        delta / (3.2 - (d.bat?.runningSpeed ?? 75) * 0.012),
-      );
+    if ((d.runner?.length || d.runsCalled) && delta > 0) {
+      const seconds = 3.2 - (d.bat?.runningSpeed ?? 75) * 0.012;
+      const progress = d.runner
+        ? runPosition(d.runner, delta, seconds)
+        : Math.min(d.runsCalled ?? 0, delta / seconds);
       const distance = 1 - Math.abs(1 - (progress % 2));
       batter.root.position.z -= distance * 18;
       bat.position.z -= distance * 18;
       partner.root.position.z += distance * 18;
-      batter.legs[0].rotation.x = Math.sin(progress * 32) * 0.48;
-      batter.legs[1].rotation.x = -batter.legs[0].rotation.x;
-    }
+      for (let i = 0; i < 2; i++) {
+        const phase = progress * 32 + i * Math.PI;
+        batter.step(
+          i,
+          Math.sin(phase) * 0.36,
+          Math.max(0, Math.cos(phase)) * 0.18,
+        );
+        partner.step(
+          i,
+          Math.sin(phase) * 0.36,
+          Math.max(0, Math.cos(phase)) * 0.18,
+        );
+      }
+    } else for (let i = 0; i < 2; i++) partner.step(i, 0, 0);
     dot.visible = debug;
     dot.position.copy(bat.localToWorld(new T.Vector3(0, -sweetSpot, -0.029)));
     field.forEach(({ root, legs }, i) => {
@@ -367,13 +374,39 @@ export function view(
       root.rotation.y = Math.atan2(root.position.x, root.position.z - 9);
     });
     if (phase === "WALK_OUT") {
-      const distance = 62 * (1 - Math.min(1, time / 7));
-      batter.root.position.x += distance;
-      bat.position.x += distance;
-      batter.legs[0].rotation.x = Math.sin(time * 12) * 0.46;
-      batter.legs[1].rotation.x = -batter.legs[0].rotation.x;
-    } else if (!d.runsCalled || delta <= 0)
-      batter.legs[0].rotation.x = batter.legs[1].rotation.x = 0;
+      // Two broadcast cuts keep the walk at 1.45 metres per second.
+      const distance =
+        time < 2.5 ? 63 - 1.45 * time : Math.max(0, 6.09 - (time - 2.5) * 1.45);
+      const stride = (time * 1.04) % 1;
+      const sway = Math.sin(stride * 2 * Math.PI);
+      batter.root.position.set(
+        distance - 0.27,
+        0.024 * (1 - Math.cos(4 * Math.PI * stride)),
+        8.96,
+      );
+      batter.root.rotation.set(-0.04, Math.PI / 2, 0.035 * sway);
+      batter.head.rotation.y = -0.16 + 0.1 * sway;
+      for (let i = 0; i < 2; i++) {
+        const phase = (stride + 0.5 * i) % 1;
+        batter.legs[i].position.z = 0;
+        const offset =
+          phase < 0.5
+            ? (phase - 0.25) * 1.394
+            : 0.3485 * Math.cos((phase - 0.5) * 2 * Math.PI);
+        batter.step(
+          i,
+          offset,
+          phase < 0.5 ? 0 : 0.116 * Math.sin((phase - 0.5) * 2 * Math.PI),
+        );
+      }
+      const carry = new T.Vector3(0.29, 0.86, -0.07 + 0.09 * sway);
+      batter.reach(0, new T.Vector3(-0.26, 0.8, -0.04 - 0.24 * sway));
+      batter.reach(1, carry);
+      bat.rotation.set(0, Math.PI / 2, -0.32 + 0.12 * sway);
+      bat.position
+        .copy(batter.root.localToWorld(carry.clone()))
+        .add(new T.Vector3(0, 0.12, 0).applyEuler(bat.rotation));
+    }
     people.forEach(({ root }, i) =>
       shadows[i].position.set(root.position.x, 0.018, root.position.z),
     );
@@ -417,7 +450,14 @@ export function view(
     renderer.setScissorTest(true);
     if (trophy.visible) render(1.1, 1.3, 3, 0, 0.85, 0);
     else if (phase === "WALK_OUT")
-      render(batter.root.position.x + 4, 1.6, 12, batter.root.position.x, 1, 9);
+      render(
+        batter.root.position.x + (time < 2.5 ? 2.85 : -2.3),
+        1.15,
+        7.2,
+        batter.root.position.x,
+        0.93,
+        8.96,
+      );
     else if (index === 7) render(-4, 2.3, 13, 0, 1, 7);
     else if (index === 8) render(p.x + 3, p.y + 3, p.z + 6, p.x, p.y, p.z);
     else if (index === 6) {

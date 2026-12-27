@@ -3,6 +3,9 @@ export const release = 1.6,
 export const physicsDt = 1 / 240;
 export type Ratings = (typeof import("../players_150.json"))[number]["ratings"];
 export type Delivery = {
+  runner?: import("../controls").RunLeg[];
+  name?: string;
+  number?: number;
   moves?: { x: number; z: number; time: number }[];
   pickup?: number;
   diveAt?: number;
@@ -173,9 +176,17 @@ export function resolve(d: Delivery, shot: Shot) {
   );
   const missed = error > 1 || contact.y > 1.85;
   const edge = !missed && error > 0.76;
-  const loft = shot.kind === "K" || shot.loft;
+  const loft = shot.kind === "K" || shot.kind === "D" || shot.loft;
   const speed =
-    (loft ? 34 : 33) *
+    (shot.kind === "D"
+      ? 39
+      : shot.kind === "S"
+        ? 35
+        : shot.kind === "A"
+          ? 26
+          : loft
+            ? 34
+            : 33) *
     (1 + ((bat?.power ?? 75) - 75) * 0.004) *
     (1 - Math.min(0.85, Math.abs(shot.timing) * 7)) *
     (edge ? 0.55 : 1);

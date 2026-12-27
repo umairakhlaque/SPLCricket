@@ -30,8 +30,8 @@ export function ground(
   home: string,
   away: string,
 ) {
-  scene.background = new T.Color(night ? "#081432" : "#91c8ed");
-  scene.fog = new T.FogExp2(night ? 0x132447 : 0xbad8e7, 0.004);
+  scene.background = new T.Color(night ? "#172844" : "#b3d2e4");
+  scene.fog = new T.FogExp2(night ? 0x132447 : 0xbad8e7, 0.0028);
   scene.add(new T.HemisphereLight(0xe7f4ff, 0xc0b198, night ? 1.55 : 1.85));
   const key = new T.DirectionalLight(night ? 0xe1eeff : 0xffe1b3, 2);
   key.position.set(-25, 48, 22);
@@ -150,8 +150,7 @@ export function ground(
   }
   ring(68, 0.65, 11.9, 1.26, 0.15, 36, new T.MeshBasicMaterial({ map: ads }));
   const concrete = new T.MeshStandardMaterial({ color: 0x34435a });
-  ring(79, 3.4, 10.6, 7, 10, 52, concrete);
-  ring(88, 9, 12, 10, 10, 52, concrete);
+
   ring(83, 8, 10.8, 1.1, 2, 52, new T.MeshBasicMaterial({ map: ads }));
   ring(87, 17.5, 12, 0.52, 18, 52, concrete, 1);
   ring(
@@ -164,66 +163,24 @@ export function ground(
     new T.MeshBasicMaterial({ color: 0xabcde2 }),
     1,
   );
-  // Banked terraces with individual seated silhouettes and stair aisles.
-  const fans = document.createElement("canvas");
-  fans.width = 2048;
-  fans.height = 512;
-  const seats = fans.getContext("2d")!;
-  seats.fillStyle = "#101a2b";
-  seats.fillRect(0, 0, 2048, 512);
-  for (let row = 0; row < 13; row++) {
-    const y = 24 + row * 39;
-    seats.fillStyle = "#293648";
-    seats.fillRect(0, y + 22, 2048, 4);
-    for (let col = 0; col < 64; col++) {
-      const id = row * 64 + col;
-      const x = col * 32 + 16 + random(id) * 7 - 3;
-      if (col % 32 < 2) {
-        seats.fillStyle = "#67727e";
-        seats.fillRect(col * 32, y + 22, 32, 8);
-        continue;
-      }
-      if (random(id + 432) < 0.065) continue;
-      const top = y + random(id + 968) * 9 - 5;
-      seats.fillStyle = [
-        "#176b86",
-        "#872c2b",
-        "#dad9d3",
-        "#234159",
-        "#89909e",
-        "#23304b",
-        "#dea557",
-        "#243452",
-      ][Math.floor(random(id + 321) * 8)];
-      seats.beginPath();
-      seats.roundRect(x - 13, top - 3, 26, 25, 8);
-      seats.fill();
-      seats.fillStyle = ["#ac7258", "#6f4639", "#d8a085", "#9e6d52"][id % 4];
-      seats.beginPath();
-      seats.arc(x, top - 9, 8, 0, Math.PI * 2);
-      seats.fill();
-      seats.fillStyle = "#161a22";
-      seats.beginPath();
-      seats.arc(x, top - 11, 8, Math.PI, 2 * Math.PI);
-      seats.fill();
-    }
-  }
-  const texture = new T.CanvasTexture(fans);
+  const texture = new T.TextureLoader().load(
+    new URL("./stands.jpg", import.meta.url).href,
+  );
   texture.colorSpace = T.SRGBColorSpace;
   texture.wrapS = T.RepeatWrapping;
-  texture.repeat.x = 13;
-  for (const [radius, y] of [
-    [69, 4.35],
-    [76, 11.9],
-  ]) {
-    const bank = new T.Mesh(
-      new T.CylinderGeometry(radius + 5, radius, 6.2, 144, 1, true),
-      new T.MeshBasicMaterial({ map: texture, side: T.BackSide }),
-    );
-    bank.position.y = y;
-    scene.add(bank);
-  }
-  ring(75, 8, 9.4, 1.1, 0.3, 52, new T.MeshBasicMaterial({ map: ads }));
+  texture.repeat.x = 9;
+  texture.anisotropy = 8;
+  const bank = new T.Mesh(
+    new T.CylinderGeometry(76, 69, 16.2, 144, 1, true),
+    new T.MeshBasicMaterial({
+      map: texture,
+      side: T.BackSide,
+      color: night ? 0xc8d4ee : 0xffffff,
+    }),
+  );
+  bank.position.y = 9.25;
+  scene.add(bank);
+  ring(72, 9.15, 8.68, 0.64, 0.32, 52, new T.MeshBasicMaterial({ map: ads }));
   for (const z of [-69, 69]) part(scene, "#182037", 0, 4, z, 12, 8, 0.4);
   for (let i = 0; i < 6; i++) {
     const a = ((i + 0.5) * Math.PI) / 3,
@@ -264,7 +221,7 @@ export function ground(
       (i < 1100 ? 1.62 : 9.2) + random(i) * 0.25,
       r * Math.cos(a),
     );
-    seat.scale.set(0.175, 0.31, 0.18);
+    seat.scale.set(0.115, 0.156, 0.12);
     seat.updateMatrix();
     crowd.setMatrixAt(i, seat.matrix);
     crowd.setColorAt(
@@ -280,135 +237,337 @@ export function ground(
 export function player(scene: T.Scene, kit: string, batting = false) {
   const root = new T.Group();
   scene.add(root);
-  const navy = "#12203a",
-    skin = "#995538";
-  const jersey = new T.LatheGeometry(
-    [
-      [0.173, 0.89],
-      [0.184, 0.95],
-      [0.165, 1.06],
-      [0.2, 1.26],
-      [0.225, 1.38],
-      [0.19, 1.43],
-      [0.095, 1.48],
-    ].map(([x, y]) => new T.Vector2(x, y)),
-    24,
-  );
-  part(root, kit, 0, 0, 0, 1, 1, 0.69, jersey);
-  part(root, skin, 0, 1.49, 0, 0.082, 0.14, 0.082, cylinder);
-  part(root, navy, 0, 1.46, 0, 0.119, 0.056, 0.108, cylinder);
-  for (const side of [-1, 1]) {
-    part(root, kit, side * 0.204, 1.37, 0, 0.091, 0.084, 0.1, sphere);
-    part(root, navy, side * 0.056, 1.628, -0.128, 0.016, 0.011, 0.01, sphere);
-    part(root, skin, side * 0.132, 1.59, 0, 0.023, 0.044, 0.023, sphere);
+  const navy = "#101e37",
+    skin = "#a96847",
+    gold = "#ffcb69";
+  const cloth =
+    "#" + new T.Color(kit).lerp(new T.Color(navy), 0.64).getHexString();
+  const round = new RoundedBoxGeometry(1, 1, 1, 3, 0.28);
+  function profile(points: number[][]) {
+    return new T.LatheGeometry(
+      points.map(([radius, y]) => new T.Vector2(radius, y)),
+      32,
+    );
   }
-  part(root, "#38251f", 0, 1.54, -0.018, 0.119, 0.091, 0.124, sphere);
-  part(root, skin, 0, 1.59, -0.135, 0.024, 0.034, 0.028, sphere);
+  const jersey = profile([
+    [0.17, 0.865],
+    [0.183, 0.89],
+    [0.177, 0.914],
+    [0.184, 0.925],
+    [0.168, 0.98],
+    [0.164, 1.035],
+    [0.174, 1.052],
+    [0.166, 1.066],
+    [0.184, 1.16],
+    [0.211, 1.28],
+    [0.22, 1.35],
+    [0.213, 1.383],
+    [0.17, 1.414],
+    [0.092, 1.456],
+    [0, 1.46],
+  ]);
+  const shirt = part(root, cloth, 0, 0, 0, 1, 1, 0.704, jersey);
+  const fabric = document.createElement("canvas");
+  fabric.width = 512;
+  fabric.height = 256;
+  const ctx = fabric.getContext("2d")!;
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, 512, 256);
+  for (let y = 0; y < 256; y += 4) {
+    ctx.fillStyle = "#14233320";
+    ctx.fillRect(0, y, 512, 1);
+  }
+  for (let x = 0; x < 512; x += 16) {
+    ctx.fillStyle = "#06193223";
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x + 8, 0);
+    ctx.lineTo(x - 54, 256);
+    ctx.lineTo(x - 70, 256);
+    ctx.fill();
+  }
+  shirt.material.map = new T.CanvasTexture(fabric);
+  shirt.material.map.colorSpace = T.SRGBColorSpace;
+  part(root, skin, 0, 1.465, 0, 0.069, 0.135, 0.068, cylinder);
+  part(root, navy, 0, 1.438, 0, 0.101, 0.045, 0.09, cylinder);
+  part(root, gold, 0, 1.46, 0, 0.098, 0.009, 0.089, cylinder);
+  part(root, cloth, 0, 0.865, 0, 0.19, 0.115, 0.13, sphere);
+  part(root, navy, 0, 0.921, 0, 0.18, 0.027, 0.13, cylinder);
+  const head = new T.Group();
+  root.add(head);
+  head.position.y = 1.46;
+  part(head, skin, 0, 0.14, 0, 0.103, 0.142, 0.113, sphere);
+  part(head, "#39231d", 0, 0.069, -0.023, 0.093, 0.074, 0.095, sphere);
+  part(head, skin, 0, 0.109, -0.065, 0.081, 0.067, 0.056, sphere);
+  part(head, skin, 0, 0.12, -0.117, 0.019, 0.032, 0.022, sphere);
+  part(head, "#492620", 0, 0.083, -0.119, 0.035, 0.004, 0.005, sphere);
+  for (const side of [-1, 1]) {
+    part(head, skin, side * 0.102, 0.128, 0, 0.017, 0.033, 0.019, sphere);
+    part(
+      head,
+      "#fff7eb",
+      side * 0.041,
+      0.148,
+      -0.103,
+      0.019,
+      0.008,
+      0.008,
+      sphere,
+    );
+    part(
+      head,
+      "#1a1112",
+      side * 0.041,
+      0.147,
+      -0.111,
+      0.008,
+      0.008,
+      0.004,
+      sphere,
+    );
+    part(
+      head,
+      "#291718",
+      side * 0.043,
+      0.164,
+      -0.103,
+      0.026,
+      0.006,
+      0.006,
+      sphere,
+    ).rotation.z = side * 0.1;
+    part(root, cloth, side * 0.204, 1.345, 0, 0.078, 0.078, 0.091, sphere);
+    part(
+      root,
+      gold,
+      side * 0.153,
+      1.405,
+      0,
+      0.129,
+      0.011,
+      0.094,
+      sphere,
+    ).rotation.z = -side * 0.26;
+    part(root, kit, side * 0.169, 1.111, 0, 0.017, 0.194, 0.069, sphere);
+  }
+  part(head, batting ? navy : cloth, 0, 0.226, 0, 0.125, 0.112, 0.138, sphere);
+  part(head, navy, 0, 0.202, -0.127, 0.128, 0.014, 0.079, sphere);
+  part(head, gold, 0, 0.25, -0.135, 0.017, 0.021, 0.004, sphere);
   if (batting) {
-    for (let j = 0; j < 3; j++) {
+    for (let j = 0; j < 4; j++) {
       const bar = new T.Mesh(
-        new T.TorusGeometry(0.17, 0.005, 5, 24, Math.PI),
-        new T.MeshStandardMaterial({ color: 0xb5c5ce }),
+        new T.TorusGeometry(0.147, 0.0035, 5, 24, Math.PI),
+        new T.MeshStandardMaterial({ color: 0x93a0aa, metalness: 0.55 }),
       );
       bar.rotation.x = -Math.PI / 2;
-      bar.position.y = 1.515 + j * 0.04;
-      root.add(bar);
+      bar.position.y = 0.017 + j * 0.031;
+      bar.scale.y = 1.2;
+      head.add(bar);
     }
-    const badge = document.createElement("canvas");
-    badge.width = badge.height = 256;
-    const pen = badge.getContext("2d")!;
-    pen.fillStyle = "white";
-    pen.textAlign = "center";
-    pen.font = "900 43px Arial";
-    pen.fillText("SPL", 128, 58);
-    pen.font = "900 170px Arial";
-    pen.fillText("17", 128, 209);
-    const mark = new T.Mesh(
-      new T.PlaneGeometry(0.24, 0.29),
-      new T.MeshBasicMaterial({
-        map: new T.CanvasTexture(badge),
-        transparent: true,
-      }),
-    );
-    mark.position.set(0, 1.23, 0.15);
-    root.add(mark);
+    for (const side of [-1, 1]) {
+      part(head, navy, 0.112 * side, 0.145, 0, 0.024, 0.068, 0.055, sphere);
+      part(
+        head,
+        "#89939b",
+        side * 0.113,
+        0.096,
+        -0.111,
+        0.004,
+        0.165,
+        0.004,
+        cylinder,
+      ).rotation.x = 0.33;
+    }
   }
-
-  part(
-    root,
-    navy,
-    0,
-    0.91,
-    0,
-    0.41,
-    0.16,
-    0.28,
-    new RoundedBoxGeometry(1, 1, 1, 3, 0.27),
+  const label = document.createElement("canvas");
+  label.width = 384;
+  label.height = 384;
+  const pen = label.getContext("2d")!;
+  const print = new T.CanvasTexture(label);
+  print.colorSpace = T.SRGBColorSpace;
+  const mark = new T.Mesh(
+    new T.PlaneGeometry(0.254, 0.288),
+    new T.MeshBasicMaterial({
+      map: print,
+      transparent: true,
+      depthWrite: false,
+    }),
   );
-  part(root, skin, 0, 1.61, 0, 0.137, 0.17, 0.14, sphere);
-  part(root, navy, 0, 1.71, 0, 0.162, 0.119, 0.17, sphere);
-  part(root, navy, 0, 1.69, -0.14, 0.29, 0.028, 0.17);
-
-  const legs = [-1, 1].map((s) => {
+  root.add(mark);
+  mark.position.set(0, 1.248, 0.154);
+  mark.rotation.x = 0.17;
+  let previous = "";
+  function identify(name: string, number: number) {
+    if (previous === name + number) return;
+    previous = name + number;
+    pen.clearRect(0, 0, 384, 384);
+    pen.textAlign = "center";
+    pen.fillStyle = "#ffe7ac";
+    pen.font = "900 55px Arial";
+    pen.fillText(name.split(" ").at(-1)!.toUpperCase(), 192, 68, 358);
+    pen.font = "900 263px Arial";
+    pen.fillStyle = "white";
+    pen.fillText(String(number), 192, 309);
+    pen.font = "bold 32px Arial";
+    pen.fillText("S P L", 192, 362);
+    print.needsUpdate = true;
+  }
+  identify("SPL", batting ? 1 : 9);
+  const legs = [-1, 1].map((side) => {
     const leg = new T.Group();
     root.add(leg);
-    leg.position.set(0.125 * s, 0.9, 0);
-    part(leg, navy, 0, -0.41, 0, 0.092, 0.79, 0.102, cylinder);
-    if (batting)
-      part(
-        leg,
-        "#eae6d7",
-        0,
-        -0.59,
-        -0.067,
-        0.164,
-        0.44,
-        0.11,
-        new RoundedBoxGeometry(1, 1, 1, 3, 0.21),
-      );
+    leg.position.set(0.097 * side, 0.885, 0);
+    const thigh = part(
+      leg,
+      cloth,
+      0,
+      -0.205,
+      0,
+      0.099,
+      0.43,
+      0.108,
+      new T.CylinderGeometry(0.99, 0.75, 1, 16),
+    );
+    const ankle = new T.Group();
+    leg.add(ankle);
+    ankle.position.y = -0.83;
+    part(ankle, "#f6f5ed", 0, 0.004, -0.051, 0.133, 0.103, 0.265, round);
+    part(ankle, navy, 0, -0.041, -0.05, 0.14, 0.028, 0.273, round);
+    part(ankle, kit, 0, 0.009, -0.051, 0.137, 0.025, 0.053, round);
+    const lower = new T.Group();
+    leg.add(lower);
+    lower.position.y = -0.412;
+    part(
+      lower,
+      cloth,
+      0,
+      -0.194,
+      0,
+      0.077,
+      0.39,
+      0.078,
+      new T.CylinderGeometry(1, 0.69, 1, 16),
+    );
+    part(leg, cloth, 0, -0.41, 0, 0.078, 0.074, 0.08, sphere);
     part(
       leg,
-      "white",
+      gold,
+      side * 0.089,
+      -0.181,
       0,
-      -0.84,
-      -0.05,
-      0.17,
-      0.11,
-      0.29,
-      new RoundedBoxGeometry(1, 1, 1, 3, 0.32),
-    );
-    if (batting)
-      for (const y of [-0.47, -0.69])
-        part(leg, "#e6ecf8", 0, y, 0, 0.102, 0.047, 0.119, cylinder);
+      0.011,
+      0.361,
+      0.025,
+      round,
+    ).rotation.z = -side * 0.049;
+    if (batting) {
+      part(lower, navy, 0, -0.153, -0.074, 0.151, 0.412, 0.076, round);
+      for (let k = -2; k <= 2; k++)
+        part(
+          lower,
+          "#243b64",
+          k * 0.027,
+          -0.175,
+          -0.119,
+          0.025,
+          0.303,
+          0.023,
+          round,
+        );
+      for (const y of [-0.07, -0.26]) {
+        part(lower, "#cfdaeb", 0, y, 0, 0.084, 0.034, 0.094, cylinder);
+        part(lower, "#192c50", 0, y, -0.132, 0.15, 0.034, 0.021, round);
+      }
+      part(lower, navy, 0, 0.011, -0.089, 0.081, 0.074, 0.052, sphere);
+    }
     return leg;
   });
-  const arms = [-1, 1].map((s) => [
-    part(root, kit, 0.22 * s, 1.23, 0, 0.079, 0.3, 0.079, cylinder),
-    part(root, skin, 0.22 * s, 1, 0, 0.06, 0.28, 0.06, cylinder),
-    part(root, batting ? "white" : skin, 0, 0, 0, 0.073, 0.081, 0.075, sphere),
-  ]);
+  function step(i: number, z: number, lift: number) {
+    const leg = legs[i],
+      lower = leg.children[2],
+      shoe = leg.children[1];
+    const bend = Math.asin(T.MathUtils.clamp(z / 0.83, -0.9, 0.9));
+    const fold = Math.min(0.78, Math.sqrt(lift * 2));
+    leg.rotation.x = -bend + fold;
+    lower.rotation.x = -2 * fold;
+    shoe.position
+      .set(0, -0.83 + lift, z)
+      .applyAxisAngle(new T.Vector3(1, 0, 0), -leg.rotation.x);
+    shoe.rotation.x = -leg.rotation.x;
+    lower.scale.y = Math.max(
+      0.8,
+      shoe.position.distanceTo(lower.position) / 0.418,
+    );
+  }
+  const arms = [-1, 1].map((side) => {
+    const sleeve = part(
+      root,
+      cloth,
+      0,
+      0,
+      0,
+      0.078,
+      0.3,
+      0.078,
+      new T.CylinderGeometry(0.84, 1, 1, 20),
+    );
+    part(sleeve, gold, 0, 0.435, 0, 0.88, 0.063, 0.88, cylinder);
+    const forearm = part(
+      root,
+      skin,
+      0,
+      0,
+      0,
+      0.061,
+      0.28,
+      0.061,
+      new T.CylinderGeometry(0.67, 1, 1, 16),
+    );
+    const glove = part(
+      root,
+      batting ? "#f3f5fc" : skin,
+      0,
+      0,
+      0,
+      0.113,
+      0.13,
+      0.118,
+      round,
+    );
+    if (batting)
+      for (let j = 0; j < 4; j++)
+        part(glove, navy, 0, j * 0.19 - 0.29, 0.45, 0.94, 0.136, 0.23, round);
+    const elbow = part(root, skin, 0, 0, 0, 0.062, 0.063, 0.063, sphere);
+    return [sleeve, forearm, glove, elbow];
+  });
   function reach(index: number, hand: T.Vector3) {
     const side = index * 2 - 1,
-      shoulder = new T.Vector3(side * 0.22, 1.37, 0);
+      shoulder = new T.Vector3(side * 0.207, 1.345, 0);
     const elbow = shoulder.clone().lerp(hand, 0.5);
-    elbow.x += side * 0.11;
-    elbow.y -= 0.065;
-    const [upper, lower, glove] = arms[index];
+    const width = Math.sqrt(
+      Math.max(0, 0.315 ** 2 - shoulder.distanceToSquared(hand) * 0.25),
+    );
+    elbow.addScaledVector(
+      new T.Vector3(side * 0.66, -0.8, 0.42).normalize(),
+      width,
+    );
+    const [upper, lower, glove, joint] = arms[index];
     glove.position.copy(hand);
+    joint.position.copy(elbow);
     for (const [i, bone] of [upper, lower].entries()) {
-      const start = i ? elbow : shoulder,
-        end = i ? hand : elbow;
-      bone.position.copy(start).lerp(end, 0.5);
-      bone.scale.y = start.distanceTo(end);
+      const a = i ? elbow : shoulder,
+        b = i ? hand : elbow;
+      bone.position.copy(a).lerp(b, 0.5);
+      bone.scale.y = a.distanceTo(b);
       bone.quaternion.setFromUnitVectors(
         new T.Vector3(0, 1, 0),
-        end.clone().sub(start).normalize(),
+        b.clone().sub(a).normalize(),
       );
     }
   }
-  reach(0, new T.Vector3(-0.26, 0.86, -0.14));
-  reach(1, new T.Vector3(0.26, 0.86, -0.14));
-  return { root, reach, legs };
+  reach(0, new T.Vector3(-0.26, 0.79, -0.16));
+  reach(1, new T.Vector3(0.26, 0.79, -0.16));
+  return { root, legs, reach, identify, step, head };
 }
 export function shadow(scene: T.Scene, size: number) {
   const m = new T.Mesh(
