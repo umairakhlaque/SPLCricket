@@ -1,0 +1,12 @@
+[
+  { "code": "SOL", "name": "Solihull Stallions", "color": "#14d2bc" },
+  { "code": "SHR", "name": "Shirley Strikers", "color": "#ff5839" },
+  { "code": "BHM", "name": "Birmingham Blazers", "color": "#f8b326" },
+  { "code": "MID", "name": "Midlands Mavericks", "color": "#8257e6" },
+  { "code": "COV", "name": "Coventry Chargers", "color": "#559bff" },
+  { "code": "WRW", "name": "Warwick Warriors", "color": "#f13f77" },
+  { "code": "EDG", "name": "Edgbaston Eagles", "color": "#b9db51" },
+  { "code": "MOS", "name": "Moseley Monarchs", "color": "#dd99ff" },
+  { "code": "STR", "name": "Stratford Spartans", "color": "#f29646" },
+  { "code": "SUT", "name": "Sutton Scorchers", "color": "#43c7ff" }
+]
