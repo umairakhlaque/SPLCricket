@@ -1,6 +1,6 @@
 import { install } from "./rooms.mjs";
 export default {
-  build: { assetsInlineLimit: 600000 },
+  build: { assetsInlineLimit: 4096, chunkSizeWarningLimit: 900 },
   plugins: [
     {
       name: "spl-rooms",

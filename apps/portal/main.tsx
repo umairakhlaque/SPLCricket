@@ -8,6 +8,8 @@ import {
   runPosition,
 } from "../../games/spl-t20-cricket/src/controls";
 import { Online } from "./Online";
+import { ScoreBar, Banner, Intro, Loading, Menu } from "./Broadcast";
+import { loadAssets, type Assets } from "../../games/spl-t20-cricket/src/assets";
 import { tournament } from "./cup";
 import { Ceremony, presets } from "./Ceremony";
 import { sound, levels } from "./mixer";
@@ -15,7 +17,7 @@ import { createRoot } from "react-dom/client";
 import { useState, useRef, useEffect } from "react";
 import teams from "../../games/spl-t20-cricket/src/teams_spl.json";
 import roster from "../../games/spl-t20-cricket/src/players_150.json";
-import { cameras, qualities, view } from "../../games/spl-t20-cricket/src/view";
+import { cameras, qualities, view, distance } from "../../games/spl-t20-cricket/src/view";
 import {
   planBall,
   lineHint,
@@ -34,6 +36,7 @@ import {
 } from "../../games/spl-t20-cricket/src/physics/match";
 import "./style.css";
 
+const accents = ["#ff8a3c", "#ffd34d", "#1d2f6f", "#ffc845", "#ffffff", "#ffd9e4", "#2f6b3a", "#5a2a8a", "#ffffff", "#ff6a3c"];
 const defaults = {
   home: 0,
   away: 1,
@@ -71,7 +74,9 @@ function Game({
   exit,
   finish,
   round,
+  assets,
 }: {
+  assets: Assets;
   setup: Setup;
   exit: () => void;
   finish: (won: boolean) => void;
@@ -115,6 +120,9 @@ function Game({
     q: 1,
     message: "",
     offset:null as number|null,feedback:"",
+    party: "",
+    carry: 0,
+    shotFielder: "b ",
     target: 0,
     variation: 0,
     angle: 0,
@@ -124,6 +132,7 @@ function Game({
     line: 0,
     team: setup.home,
   });
+  const [menu, openMenu] = useState(false);
   const command = useRef((key: string) => {});
   const records = useRef<Record<string, unknown>[]>([]);
   const active = useRef<Record<string, unknown> | null>(null);
@@ -140,12 +149,14 @@ function Game({
         side * 15 + (side === setup.home ? setup.xi[index] : awayXI[index])
       ];
     const create = () =>
-      view(
-        surface,
-        teams[team].color,
-        teams[rival()].color,
-        setup.lighting === "Night Floodlights",
-      );
+      view(surface, assets, {
+        home: teams[team].color,
+        away: teams[rival()].color,
+        homeSecond: accents[team],
+        awaySecond: accents[rival()],
+        pitch: setup.pitch,
+        night: setup.lighting === "Night Floodlights",
+      });
     let world = create(),
       cam = team === setup.home ? 0 : 2,
       snapshot = cam,
@@ -156,7 +167,6 @@ function Game({
       time = 0,
       start = performance.now(),
       frame = 0,
-      last = "",
       step = 0;
     let lateAttempt:number|null=null;
     let d: Delivery,
@@ -179,6 +189,10 @@ function Game({
 
       loft = false;
     }
+    let hurry = false,
+      announced = false,
+      played = 0,
+      previous = 0;
     let calls = 0,
       manual = 0,
       dive = false,
@@ -203,7 +217,8 @@ function Game({
         history,
         limit / 6,
       );
-    function chooseOver() {
+    /** The computer's bowler for this over, or your nominated opener. */
+    function plan() {
       if (team === setup.home) {
         const options = pool().filter((p) => !p.reason);
         options.sort(
@@ -214,7 +229,14 @@ function Game({
               (Number(b.role.includes("spin")) -
                 Number(a.role.includes("spin"))),
         );
-        selected = options[0].i;
+        return options[0].i;
+      }
+      const opener = setup.xi.indexOf(setup.bowler);
+      return opener < 0 ? 8 : opener;
+    }
+    function chooseOver() {
+      if (team === setup.home) {
+        selected = plan();
         history.push(selected);
         reset();
       } else {
@@ -317,6 +339,7 @@ function Game({
       step = 0;
       event = null;
       shot = null;lateAttempt=null;
+      hurry = announced = false;
       message = "";
       calls = manual = 0;
 
@@ -324,9 +347,9 @@ function Game({
       runLabel = "";
       arrows.clear();
       dive = thrown = locked = false;
-      last = "";
     }
     function walk() {
+      selected = plan();
       reset();
       stage = "Walk";
       phase = "WALK_OUT";
@@ -381,6 +404,9 @@ function Game({
         line: d.line,
         length: d.length,
         offset:event?shot?.timing??lateAttempt:(!setup.assist&&shot?shot.timing:swingOffset(time,arrival(d))),
+        party: event && (announced || stage === "Replay") && big(event) ? event.result : "",
+        shotFielder: event?.result === "Caught" ? "caught, b " : event?.result === "LBW" ? "lbw b " : "b ",
+        carry: event?.result === "Six" ? Math.round(distance(event)) : 0,
         feedback:event?(event.missed?(event.wide?"Wide":event.result==="LBW"?"LBW":event.result==="Bowled"?"Bowled":"Miss"):event.edge?"Edge":"Contact"):"",
         shotName: event?.family ?? "",
         hint: time >= 0.42 && !event ? lineHint(d) : "",
@@ -519,13 +545,16 @@ function Game({
       }
       reset();
     }
+    function big(e: ReturnType<typeof resolve>) {
+      return e.runs - Number(e.noBall) >= 4 || ["Caught", "LBW", "Bowled", "Run out"].includes(e.result);
+    }
     function replay() {
       stage = "Replay";
       phase = "REPLAY_AND_TELEMETRY";
-      start = performance.now();
-      time = 0;
-      message = event!.result;
-      cam = snapshot;
+      previous = performance.now();
+      played = release - 0.75;
+      time = played;
+      message = "";
     }
     function begin() {
       snapshot = cam;
@@ -668,6 +697,10 @@ function Game({
         return;
       }
       if (stage === "Live") {
+        if (key === " " && announced) {
+          hurry = true;
+          return;
+        }
         if (
           !event &&
           team === setup.home &&
@@ -749,7 +782,7 @@ function Game({
         )
           event.result = "LBW";
         replay();
-        message = "Appeal · " + event!.result;
+        message = event!.result === "LBW" ? "" : "Not out";
         sound("Review");
         return;
       }
@@ -861,7 +894,14 @@ function Game({
             Math.hypot(stop.x, stop.z - (d.throwEnd ?? 10.06)) /
               (18 + (d.field?.armStrength ?? 75) * 0.18)
           : 0.35;
-        if (time >= event.at + event.end + returnTime) {
+        // Hold on the celebration before the replay. Space moves on.
+        const scene = !fielded && big(event);
+        if (scene && !announced && time >= event.at + event.end) {
+          announced = true;
+          sound(event.result);
+        }
+        const hold = scene && !hurry ? 3.1 : returnTime;
+        if (time >= event.at + event.end + hold) {
           if (
             !event.missed &&
             event.runs - Number(event.noBall) < 4 &&
@@ -921,8 +961,8 @@ function Game({
           }
           if (fielded && event.result !== "Run out")
             event.end = time - event.at;
-          sound(event.result);
-          message = event.result;
+          if (!announced) sound(event.result);
+          message = big(event) ? "" : event.result === "Dot" ? "Dot ball" : event.result;
           if (
             event.runs - Number(event.noBall) >= 4 ||
             event.bailFrame !== null ||
@@ -932,7 +972,7 @@ function Game({
           else {
             stage = "Result";
             deadline = performance.now() + 2800;
-            phase = "APPEAL_AND_DRS";
+            phase = "BALL_COMPLETE";
             time = event.at + event.end;
           }
         }
@@ -994,37 +1034,21 @@ function Game({
         time = Math.max(0, (now - start) / 1000);
         if (time >= 7) command.current(" ");
       } else if (stage === "Replay" && event) {
-        time = Math.floor((now - start) * 0.084) / 240;
-        cam = time < release ? 2 : time < event.at + 0.16 ? 5 : 8;
-        if (time >= event.at + event.end + 0.35) {
+        // Slow into contact, then let the ball run.
+        const near = played - event.at, rate = near < -0.4 ? 0.5 : near < 0.4 ? 0.17 : 0.62;
+        played += Math.min(0.1, (now - previous) / 1000) * rate;
+        previous = now;
+        time = Math.floor(played * 240) / 240;
+        if (time >= event.at + event.end + (event.missed ? 0.75 : 0.5)) {
           time = event.at + event.end;
           stage = "Result";
           deadline = performance.now() + 2800;
-          phase = "APPEAL_AND_DRS";
+          phase = "BALL_COMPLETE";
           cam = snapshot;
         }
         update();
       }
-      const signature = [
-        cam,
-        q,
-        time,
-        d.line,
-        d.length,
-        d.variation,
-        angle,
-        stroke,
-        spin,
-        d.style,
-        preset,
-        stage,
-        team,
-        around,
-        foot,
-        surface.clientWidth,
-        surface.clientHeight,
-      ].join("/");
-      if (signature !== last) {
+      {
         world.draw(
           d,
           time,
@@ -1037,8 +1061,8 @@ function Game({
             ? angle
             : undefined,
           phase,
+          shot,
         );
-        last = signature;
       }
       frame = requestAnimationFrame(tick);
     }
@@ -1052,14 +1076,28 @@ function Game({
       world.dispose();
       sound("Exit");
     };
-  }, [setup]);
+  }, [setup, assets]);
   const press = (label: string, key: string) => (
     <button onClick={() => command.current(key)}>{label}</button>
   );
   const { score: s, stage, team } = hud;
+  const person = (index: number) => roster[team * 15 + (team === setup.home ? setup.xi : bestXI(roster.slice(team * 15, team * 15 + 15)))[Math.min(10, index)]];
+  const surname = (text: string) => text.split(" · ")[0].toUpperCase();
   const log = active.current
     ? [...records.current, active.current]
     : records.current;
+  const complete = ["Replay", "Result", "Review"].includes(stage), shown = complete ? log : records.current;
+  const mine = shown.filter((v) => v.team === team);
+  function card(index: number) {
+    const p = person(index), balls = mine.filter((v) => v.batter === p.team + p.number && v.result !== "Wide");
+    return { name: p.name.toUpperCase(), balls: balls.filter((v) => v.result !== "No ball").length, runs: balls.reduce((n, v) => n + Number(v.runs) - Number(v.result === "No ball"), 0) };
+  }
+  function figures() {
+    const balls = mine.filter((v) => v.bowler === hud.bowler), legal = balls.filter((v) => !["Wide", "No ball"].includes(String(v.result))).length;
+    return balls.filter((v) => ["Bowled", "Caught", "LBW"].includes(String(v.result))).length + "-" + balls.reduce((n, v) => n + Number(v.runs), 0) + " (" + Math.floor(legal / 6) + "." + (legal % 6) + ")";
+  }
+  const current = Math.floor((s.balls - (complete && s.balls % 6 === 0 && s.balls ? 1 : 0)) / 6);
+  const thisOver = mine.filter((v) => Math.floor(Number(v.ball) / 6) === (stage === "Over" ? Math.max(0, s.balls / 6 - 1) : current)).map((v) => (["Bowled", "Caught", "LBW", "Run out"].includes(String(v.result)) ? "W" : v.result === "Wide" ? "wd" : v.result === "No ball" ? "nb" : String(v.runs || "•")));
   const ready = stage === "Ready",
     live = stage === "Live",
     batting = hud.bat;
@@ -1106,9 +1144,9 @@ function Game({
     }
     return (
       <div className="review">
-        Orange Cap · {leader(0, 1)}
+        Top run-scorer · {leader(0, 1)}
         <br />
-        Purple Cap · {leader(1, 0)}
+        Top wicket-taker · {leader(1, 0)}
         <br />
         MVP · {leader(25, 1)}
       </div>
@@ -1153,85 +1191,53 @@ function Game({
       )}
       {stage === "Full time" && awards()}
       <canvas ref={canvas} />
-      {hud.cam === 1 && <div className="visor" />}
-      <header>
-        <b className="brand">
-          SPL<span> T20</span>
-        </b>
-        <section>
-          <strong style={{ color: teams[team].color }}>
-            {teams[team].code}
-          </strong>
-          <strong>
-            {s.runs}/{s.wickets}
-          </strong>
-          <span>
-            {Math.floor(s.balls / 6)}.{s.balls % 6} / {hud.limit / 6} OV
-          </span>
-          <span>
-            {
-              roster[
-                team * 15 +
-                  (team === setup.home
-                    ? setup.xi[Math.min(10, s.striker)]
-                    : bestXI(roster.slice(team * 15, team * 15 + 15))[
-                        Math.min(10, s.striker)
-                      ])
-              ].name
-            }{" "}
-            *
-          </span>
-          {hud.target > 0 && stage !== "Break" && stage !== "Full time" && (
-            <span>
-              Need {Math.max(0, hud.target - s.runs)} off {hud.limit - s.balls}{" "}
-              · RRR{" "}
-              {chaseRequirement(
-                hud.target,
-                s.runs,
-                hud.limit - s.balls,
-              ).requiredRate?.toFixed(1) ?? "—"}
-            </span>
-          )}
-        </section>
-        <select
-          aria-label="Camera"
-          value={hud.cam}
-          disabled={stage === "Replay"}
-          onChange={(e) => {
-            command.current("camera:" + e.target.value);
-          }}
-        >
-          {cameras.map((name, i) => (
-            <option key={name} value={i}>
-              {name} · C
-            </option>
-          ))}
-        </select>
-        {press(qualities[hud.q] + " · G", "g")}
+      {hud.cam === 1 && ["Ready", "Live"].includes(stage) && <div className="visor" />}
+      <div className="bug">SPL<span>T20</span></div>
+      <Menu open={menu} toggle={() => openMenu(!menu)}>
+        <label>
+          Camera
+          <select value={hud.cam} disabled={stage === "Replay"} onChange={(e) => command.current("camera:" + e.target.value)}>
+            {cameras.map((name, i) => (
+              <option key={name} value={i}>{name}</option>
+            ))}
+          </select>
+        </label>
+        <button onClick={() => command.current("g")}>Graphics · {qualities[hud.q]}</button>
         <button
           onClick={() => {
             const link = document.createElement("a");
-            link.href = URL.createObjectURL(
-              new Blob([JSON.stringify(log, null, 2)], {
-                type: "application/json",
-              }),
-            );
+            link.href = URL.createObjectURL(new Blob([JSON.stringify(log, null, 2)], { type: "application/json" }));
             link.download = "spl-deliveries.json";
             link.click();
             setTimeout(() => URL.revokeObjectURL(link.href), 1000);
           }}
         >
-          Log ↓
+          Download match log
         </button>
-        <button onClick={exit}>Exit</button>
-      </header>
-      <div className="phase">
-        {round}　
-        {hud.phase === "PRE_BALL_BOWLER" && batting
-          ? "SET YOUR SHOT"
-          : hud.phase.replaceAll("_", " ")}{" "}
-        {s.freeHit ? " · FREE HIT" : ""}
-      </div>
+        <button onClick={exit}>Exit match</button>
+      </Menu>
+      {!["Walk", "Full time"].includes(stage) && (
+        <ScoreBar
+          code={teams[team].code}
+          rival={teams[team === setup.home ? setup.away : setup.home].code}
+          colour={teams[team].color}
+          runs={s.runs}
+          wickets={s.wickets}
+          overs={Math.floor(s.balls / 6) + "." + (s.balls % 6) + " (" + hud.limit / 6 + ")"}
+          striker={card(s.striker)}
+          partner={card(s.partner)}
+          bowler={{ name: surname(hud.intro[2]), figures: figures() }}
+          over={thisOver}
+          pace={stage === "Ready" || stage === "Choose" ? 0 : hud.pace}
+          free={s.freeHit}
+          note={hud.target > 0 ? "Need " + Math.max(0, hud.target - s.runs) + " off " + (hud.limit - s.balls) : "Run rate " + (s.balls ? ((s.runs * 6) / s.balls).toFixed(1) : "0.0")}
+        />
+      )}
+      {round && ["Walk", "Ready"].includes(stage) && <div className="phase">{round}</div>}
+      {stage === "Walk" && <Intro rows={hud.intro.map((t, i) => [["Striker", "Partner", "Opening bowler"][i], t] as [string, string])} />}
+      {hud.party && (stage === "Live" || stage === "Replay") && (
+        <Banner result={hud.party} sub={(stage === "Replay" ? "Replay · " : "") + (hud.party === "Six" ? hud.carry + " metres" : hud.party === "Four" ? hud.shotName : (hud.party === "Run out" ? "Short of the crease" : hud.shotFielder + surname(hud.intro[2])))} />
+      )}
       {live && hud.shotName && <div className="readline">{hud.shotName}</div>}
       {live && batting && hud.hint && (
         <div className="readline">{hud.hint}</div>
@@ -1249,7 +1255,7 @@ function Game({
           Impact · {hud.review.impact ? "In line" : "Outside"}
           <br />
           Wickets · {hud.review.wickets ? "Hitting" : "Missing"}
-          <p>UltraEdge · {hud.review.edge ? "Edge" : "No edge"}</p>
+          <p>Edge sensor · {hud.review.edge ? "Edge" : "No edge"}</p>
           <div className="wave">
             {Array.from({ length: 70 }, (_, i) => (
               <span
@@ -1279,7 +1285,7 @@ function Game({
           </label>
         </div>
       )}
-      {stage === "Replay" && (
+      {stage === "Over" && (
         <div className="review">
           Wagon wheel · Pitch map
           <div className="plots">
@@ -1311,29 +1317,8 @@ function Game({
           </div>
         </div>
       )}
-      {["Walk", "Ready", "Power", "Live"].includes(stage) && (
-        <aside className="names">
-          {hud.intro.map((name, i) => (
-            <div key={i}>
-              <b>{["STRIKER", "PARTNER", "BOWLER"][i]}</b>
-              {name}
-            </div>
-          ))}
-          {(stage === "Power" || live || (ready && !batting)) && (
-            <div>
-              <b>{hud.pace} km/h</b>
-              <progress
-                max="100"
-                value={batting ? hud.pace / 1.6 : hud.power}
-              />
-              {batting ? " Pace" : " " + hud.power + "%"}
-            </div>
-          )}
-        </aside>
-      )}
       {hud.message && (
         <h2>
-          {stage === "Replay" ? "▶ REPLAY · " : ""}
           {hud.message}
         </h2>
       )}
@@ -1365,7 +1350,7 @@ function Game({
                   : "Good length"}
         </div>
       )}
-      {batting&&(live||stage==="Result"||stage==="Replay")&&<ShotClock offset={hud.offset} assist={setup.assist} result={hud.feedback}/>}
+      {batting&&((live&&!hud.party)||stage==="Result")&&<ShotClock offset={hud.offset} assist={setup.assist} result={hud.feedback}/>}
       {stage === "Power" && (
         <div className="guide release">
           <div className="eyebrow">BOWLING · LOCK PACE</div>
@@ -1382,8 +1367,8 @@ function Game({
           {press("Space · Release", " ")}
         </div>
       )}
-      {(ready || live) && (
-        <div className="guide">
+      {(ready || (live && !hud.party)) && (
+        <div className={"guide" + (live ? " live" : "")}>
           <div className="eyebrow">
             {batting
               ? setup.assist
@@ -1454,7 +1439,7 @@ function Game({
                     className={hud.stroke === "asd"[i] ? "active" : ""}
                     onClick={() => command.current("asd"[i])}
                   >
-                    {"ASD"[i]} {name}
+                    <span className="key">{"ASD"[i]} </span>{name}
                   </button>
                 ))}
               </div>
@@ -1489,7 +1474,7 @@ function Game({
                         className={hud.variation === i ? "active" : ""}
                         onClick={() => command.current("sadf"[i])}
                       >
-                        {"SADF"[i]} {options[i]}
+                        <span className="key">{"SADF"[i]} </span>{options[i]}
                       </button>
                     ))}
                   </div>
@@ -1571,6 +1556,14 @@ function App() {
     [online, connect] = useState(false),
     [outcomes, save] = useState<boolean[]>([]),
     [standings, table] = useState(false);
+  const [assets, equip] = useState<Assets>(),
+    [part, advance] = useState(0),
+    [failed, fail] = useState(false);
+  function prepare() {
+    fail(false);
+    loadAssets(advance).then(equip, () => fail(true));
+  }
+  useEffect(prepare, []);
   const league = setup.mode.startsWith("5") || setup.mode.startsWith("10");
   const cup = league
     ? tournament(setup.home, setup.away, setup.mode, setup.seed, outcomes)
@@ -1585,9 +1578,11 @@ function App() {
     save([]);
     sound("Exit");
   }
-  if (online)
+  if ((online || playing) && !assets) return <Loading part={part} failed={failed} retry={prepare} />;
+  if (online && assets)
     return (
       <Online
+        assets={assets}
         overs={setup.overs}
         exit={leave}
         bot={() => {
@@ -1637,9 +1632,10 @@ function App() {
         }}
       />
     );
-  if (playing)
+  if (playing && assets)
     return (
       <Game
+        assets={assets}
         setup={config}
         round={cup?.next?.round ?? ""}
         exit={leave}
@@ -1729,7 +1725,7 @@ function App() {
             {select("mode", "Competition", [
               "Friendly",
               "5-Team Knockout",
-              "10-Team PSL Playoffs",
+              "10-Team SPL Playoffs",
               "Random Online + Bot Fallback",
             ])}
             {select("quality", "Graphics", qualities)}

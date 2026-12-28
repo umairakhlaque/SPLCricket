@@ -22,12 +22,14 @@ type Status = {
 };
 export function Online({
   overs,
+  assets,
   exit,
   bot,
 }: {
   overs: number;
   exit: () => void;
   bot: () => void;
+  assets: import("../../games/spl-t20-cricket/src/assets").Assets;
 }) {
   const [status, set] = useState<Status>(),
     [remaining, count] = useState(25),
@@ -40,7 +42,7 @@ export function Online({
   const canvas = useRef<HTMLCanvasElement>(null),
     send = useRef((data: object) => {});
   useEffect(() => {
-    const world = view(canvas.current!, "#14d2bc", "#ff5839", true);
+    const world = view(canvas.current!, assets, { home: "#14d2bc", away: "#ff5839", homeSecond: "#ff8a3c", awaySecond: "#ffd34d", pitch: "Hard", night: true });
     let id = "",
       turn = -1,
       active = true,
@@ -89,7 +91,7 @@ export function Online({
           cancelAnimationFrame(frame);
           function render(now: number) {
             const t = (now - origin) / 1000;
-            world.draw(d, t, event, data.bat ? 0 : 2, 1);
+            world.draw(d, t, event, data.bat ? 0 : 2, 1, false, undefined, "", data.last?.shot ?? null);
             if (event && t < event.at + event.end)
               frame = requestAnimationFrame(render);
             else if (event) sound(event.result);

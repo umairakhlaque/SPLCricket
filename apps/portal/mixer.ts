@@ -4,6 +4,19 @@ let context: AudioContext,
   bed: GainNode,
   previous = "",
   last = -Infinity;
+const impacts = import.meta.glob("../../games/spl-t20-cricket/assets/*.mp3", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
+const hits = new Map<string, AudioBuffer>();
+const SAMPLE: Record<string, string> = { Bat: "bat", Edge: "edge", Bounce: "bounce", Bowled: "stumps", "Run out": "stumps", Caught: "catch" };
+const LINES: Record<string, string[]> = {
+  Six: ["That is massive! Six!", "Into the crowd! What a strike!", "He has launched that one!"],
+  Four: ["Four runs, beautifully struck.", "Races away to the rope.", "That will be four."],
+  Bowled: ["Bowled him! Timber!", "Through the gate, and the stumps are lit up!"],
+  Caught: ["In the air, and taken!", "Safe hands. That is out."],
+  LBW: ["Up goes the finger! L B W."],
+  "Run out": ["Direct hit! He is short of his ground."],
+  Dot: ["No run.", "Good ball."],
+};
+let spoken = 0;
 const voices = new Map<string, string>();
 export function setVoice(event: string, url: string) {
   voices.set(event, url);
@@ -15,6 +28,8 @@ export function sound(event: string) {
     bed = context.createGain();
     bed.connect(context.destination);
     bed.gain.value = 0;
+    for (const [path, url] of Object.entries(impacts))
+      fetch(url).then((r) => r.arrayBuffer()).then((b) => context.decodeAudioData(b)).then((b) => hits.set(path.split("/").at(-1)!.replace(".mp3", ""), b));
     fetch(new URL("./stands.mp3", import.meta.url))
       .then((r) => r.arrayBuffer())
       .then((bytes) => context.decodeAudioData(bytes))
@@ -33,7 +48,7 @@ export function sound(event: string) {
   const t = context.currentTime;
   bed.gain.cancelScheduledValues(t);
   bed.gain.setTargetAtTime(
-    ["Exit", "Review"].includes(event) ? 0 : levels.Crowd * 0.031,
+    ["Exit", "Review"].includes(event) ? 0 : levels.Crowd * (["Six", "Bowled", "Caught", "LBW", "Run out"].includes(event) ? 0.05 : event === "Four" ? 0.042 : 0.028),
     t,
     0.14,
   );
@@ -78,7 +93,16 @@ export function sound(event: string) {
     Start: [440, 660],
     Review: [700, 810],
   };
-  for (const [i, hz] of (pitches[event] ?? []).entries()) {
+  const sample = hits.get(SAMPLE[event]);
+  if (sample) {
+    const source = context.createBufferSource(), volume = context.createGain();
+    source.buffer = sample;
+    source.playbackRate.value = 0.96 + Math.random() * 0.08;
+    volume.gain.value = levels.SFX * (event === "Bounce" ? 0.005 : 0.012);
+    source.connect(volume).connect(context.destination);
+    source.start(t);
+  }
+  for (const [i, hz] of (sample || event === "Release" ? [] : (pitches[event] ?? [])).entries()) {
     const o = context.createOscillator(),
       g = context.createGain(),
       start = t + i * 0.043;
@@ -109,7 +133,7 @@ export function sound(event: string) {
         return;
       }
       const phrase = new SpeechSynthesisUtterance(
-        event === "Dot" ? "No run" : event,
+        LINES[event]?.[spoken++ % LINES[event].length] ?? event,
       );
       phrase.volume = levels.Commentary / 100;
       phrase.lang = "en-GB";
