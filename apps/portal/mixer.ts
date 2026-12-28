@@ -1,4 +1,5 @@
 export const levels = { SFX: 65, Crowd: 35, Commentary: 55 };
+let crowd: AudioBuffer | undefined, cheer: AudioBufferSourceNode | undefined;
 let context: AudioContext,
   bed: GainNode,
   previous = "",
@@ -13,36 +14,59 @@ export function sound(event: string) {
     context = new AudioContext();
     bed = context.createGain();
     bed.connect(context.destination);
-    const buffer = context.createBuffer(
-      1,
-      context.sampleRate * 2,
-      context.sampleRate,
-    );
-    const values = buffer.getChannelData(0);
-    for (let i = 1; i < values.length; i++)
-      values[i] = values[i - 1] * 0.91 + (Math.random() - 0.5) * 0.16;
-    const noise = context.createBufferSource();
-    noise.buffer = buffer;
-    noise.loop = true;
-    noise.connect(bed);
-    noise.start();
+    bed.gain.value = 0;
+    fetch(new URL("./stands.mp3", import.meta.url))
+      .then((r) => r.arrayBuffer())
+      .then((bytes) => context.decodeAudioData(bytes))
+      .then((data) => {
+        crowd = data;
+        const loop = context.createBufferSource();
+        loop.buffer = data;
+        loop.loop = true;
+        loop.loopStart = 9;
+        loop.loopEnd = 14;
+        loop.connect(bed);
+        loop.start(0, 9);
+      });
   }
   context.resume();
   const t = context.currentTime;
   bed.gain.cancelScheduledValues(t);
   bed.gain.setTargetAtTime(
-    ["Exit", "Review"].includes(event)
-      ? 0
-      : levels.Crowd *
-          (["Four", "Six", "Caught", "Bowled"].includes(event) ? 0.008 : 0.001),
+    ["Exit", "Review"].includes(event) ? 0 : levels.Crowd * 0.031,
     t,
-    0.08,
+    0.14,
   );
+  if (
+    cheer &&
+    [
+      "Exit",
+      "Review",
+      "Six",
+      "Four",
+      "Caught",
+      "Bowled",
+      "Run out",
+      "LBW",
+    ].includes(event)
+  ) {
+    cheer.stop();
+    cheer = undefined;
+  }
+  if (
+    crowd &&
+    ["Six", "Four", "Caught", "Bowled", "Run out", "LBW"].includes(event)
+  ) {
+    cheer = context.createBufferSource();
+    cheer.buffer = crowd;
+    cheer.connect(bed);
+    cheer.start(t, 4.45, 4.3);
+  }
   if (event === "Exit") {
     window.speechSynthesis?.cancel();
     return;
   }
-  bed.gain.setTargetAtTime(levels.Crowd * 0.001, t + 1.4, 0.4);
+
   const pitches: Record<string, number[]> = {
     Release: [930],
     Bounce: [133],

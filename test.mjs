@@ -110,3 +110,136 @@ assert(
 console.log(
   "Eight directions, three strokes, recall, turns and pace zones passed",
 );
+import { steer } from "./games/spl-t20-cricket/src/controls.ts";
+let heading = 0;
+for (let i = 0; i < 120; i++) heading = steer(heading, "arrowleft");
+assert.equal(heading, 0);
+assert.equal(steer(0, "arrowdown"), Math.PI);
+assert.equal(steer(Math.PI, "arrowup"), 0);
+assert.equal(steer(steer(0, "arrowleft"), "arrowright"), 0);
+
+import {
+  planBall,
+  lineHint,
+} from "./games/spl-t20-cricket/src/physics/match.ts";
+const planned = Array.from({ length: 1000 }, (_, i) =>
+  planBall(i, 0, 120, false, false, 25, 0, 75),
+);
+const late = planned.map((_, i) =>
+  planBall(i, 112, 120, false, false, 25, 0, 75),
+);
+assert(planned.filter((p) => p.plan === "Outside off").length > 500);
+assert(
+  late.filter((p) => p.plan === "Yorker").length >
+    planned.filter((p) => p.plan === "Yorker").length * 2,
+);
+planned.forEach((p, i) => {
+  if (p.plan === "Outside off")
+    assert.equal(p.line, -planBall(i, 0, 120, true, false, 25, 0, 75).line);
+});
+const padBall = { ...delivery, line: 0, length: 6 };
+const leave = { kind: "J", timing: 1, angle: 0 };
+assert.equal(resolve(padBall, leave).result, "LBW");
+assert.equal(resolve({ ...padBall, freeHit: true }, leave).lbw, false);
+assert.equal(resolve({ ...padBall, error: 0.39 }, leave).result, "No ball");
+assert.equal(resolve({ ...padBall, length: 8 }, leave).result, "Bowled");
+assert.equal(lineHint(padBall), "Stumps · Full");
+for (const side of [-1, 1]) {
+  const outside = { ...delivery, line: side * 0.37, eye: 75 };
+  const normal = { kind: "A", angle: (side * Math.PI) / 2, timing: 0 };
+  assert(!resolve(outside, normal).missed);
+  assert(resolve(outside, { ...normal, angle: -normal.angle }).missed);
+}
+assert.equal(
+  score(innings(), { ...drive, runs: 0, result: "Run out", partnerOut: true })
+    .partner,
+  2,
+);
+console.log(
+  "Phase plans, handedness, pad contact, line mismatch and partner run-out passed",
+);
+
+import {
+  bestXI,
+  validXI,
+  choices,
+} from "./games/spl-t20-cricket/src/selection.ts";
+import {
+  speedKmh,
+  bounceTime,
+  arrival,
+  shotFamily,
+} from "./games/spl-t20-cricket/src/physics/match.ts";
+import { readFileSync } from "node:fs";
+const squad8 = JSON.parse(
+  readFileSync("games/spl-t20-cricket/src/players_150.json", "utf8"),
+);
+for (let team = 0; team < 10; team++) {
+  const list = squad8.slice(team * 15, team * 15 + 15);
+  const xi = bestXI(list).map((i) => list[i]);
+  assert(validXI(xi));
+  for (const overs of [3, 5, 10, 20])
+    for (let seed = 0; seed < 50; seed++) {
+      const history = [];
+      for (let i = 0; i < overs; i++) {
+        const allowed = choices(xi, history, overs).filter((p) => !p.reason);
+        assert(allowed.length);
+        const id =
+          allowed[Math.floor(random(seed * 29 + i) * allowed.length)].i;
+        assert.notEqual(id, history.at(-1));
+        history.push(id);
+      }
+      const distribution = Array.from(
+        new Set(history),
+        (j) => history.filter((k) => k === j).length,
+      ).sort();
+      assert.deepEqual(
+        distribution,
+        {
+          3: [1, 1, 1],
+          5: [1, 1, 1, 2],
+          10: [2, 2, 2, 2, 2],
+          20: [4, 4, 4, 4, 4],
+        }[overs],
+      );
+    }
+}
+const manual8 = {
+  ...delivery,
+  plan: "Manual",
+  line: 0.15,
+  length: 4.8,
+  power: 90,
+};
+for (const variation of [0, 1, 2, 3]) {
+  const d = { ...manual8, variation };
+  assert(Math.abs(flight(d, bounceTime(d)).x - d.line) < 1e-6);
+}
+assert(speedKmh({ ...manual8, variation: 3 }) < speedKmh(manual8));
+const turn8 = (style, variation) => {
+  const d = { ...manual8, style, variation, spin: true };
+  return flight(d, arrival(d)).x;
+};
+assert(turn8("Leg spin", 0) > turn8("Off spin", 0));
+assert(turn8("Left wrist spin", 0) < turn8("Left wrist spin", 1));
+assert.equal(shotFamily({ ...delivery, left: true }, -0.85), "Cover drive");
+assert.equal(shotFamily({ ...delivery, length: 1 }, -1.65), "Hook");
+assert.equal(shotFamily({ ...delivery, spin: true }, -1.65), "Sweep");
+const low8 = resolve(delivery, { kind: "A", angle: 0.45, timing: 0 });
+assert(low8.path(low8.firstGround + 0.03).y > 0.036);
+let caught8 = 0;
+for (let seed = 0; seed < 200; seed++) {
+  const ev = resolve(
+    { ...delivery, seed, eye: 50 },
+    { kind: "A", angle: 0, timing: 0.093 },
+  );
+  if (ev.result === "Caught") {
+    assert(ev.end < ev.firstGround);
+    if (ev.fielder === 9) caught8++;
+  }
+}
+assert(caught8 > 0);
+console.log(
+  "2,000 quota simulations, targeting, variation, mirrored shots, hops and keeper catches passed",
+  caught8,
+);

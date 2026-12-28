@@ -1,5 +1,6 @@
+import { bestXI, choices } from "../../games/spl-t20-cricket/src/selection";
 import {
-  aim,
+  steer,
   sectors,
   releaseGauge,
   runCall,
@@ -15,6 +16,8 @@ import teams from "../../games/spl-t20-cricket/src/teams_spl.json";
 import roster from "../../games/spl-t20-cricket/src/players_150.json";
 import { cameras, qualities, view } from "../../games/spl-t20-cricket/src/view";
 import {
+  planBall,
+  lineHint,
   chaseRequirement,
   speedKmh,
   bounceTime,
@@ -38,7 +41,7 @@ const defaults = {
   lighting: "Night Floodlights",
   overs: 3,
   first: "Bat",
-  seed: 42,
+  seed: Math.floor(Math.random() * 1000000),
   assist: true,
   mode: "Friendly",
   quality: "Medium",
@@ -46,7 +49,7 @@ const defaults = {
   temperatureC: 20,
   humidityPct: 60,
   dewFactor: 0.7,
-  xi: Array.from({ length: 11 }, (_, i) => i),
+  xi: bestXI(roster.slice(0, 15)),
   bowler: 9,
   preset: presets[0],
 };
@@ -77,7 +80,9 @@ function Game({
   const [hud, setHud] = useState({
     score: innings(),
     phase: "WALK_OUT",
-    eye: 50,
+    shotName: "",
+    hint: "",
+    eye: 25,
     pace: 135,
     preset: setup.preset,
     spin: false,
@@ -97,6 +102,11 @@ function Game({
     duration: 0,
     energy: 100,
     bowler: "",
+    pool: [] as ReturnType<typeof choices>,
+    style: "",
+    preferred: -1,
+    intro: ["", "", ""],
+    countdown: 0,
     loft: false,
     bat: true,
     stage: "Ready",
@@ -123,8 +133,11 @@ function Game({
       target = 0,
       limit = setup.overs * 6;
     const rival = () => (team === setup.home ? setup.away : setup.home);
+    const awayXI = bestXI(roster.slice(setup.away * 15, setup.away * 15 + 15));
     const player = (side: number, index: number) =>
-      roster[side * 15 + (side === setup.home ? setup.xi[index] : index)];
+      roster[
+        side * 15 + (side === setup.home ? setup.xi[index] : awayXI[index])
+      ];
     const create = () =>
       view(
         surface,
@@ -148,7 +161,7 @@ function Game({
       shot: Shot | null = null,
       event: ReturnType<typeof resolve> | null = null;
     let power = 75,
-      angle = 0.54,
+      angle = 0,
       stroke = "a",
       foot = 0,
       preset = setup.preset,
@@ -157,12 +170,11 @@ function Game({
       effort = false,
       loft = false;
     const arrows = new Set<string>();
-    let lastS = -Infinity,
-      needle = 0.5,
+    let needle = 0.5,
       runLabel = "";
     function clearKeys() {
       arrows.clear();
-      lastS = -Infinity;
+
       loft = false;
     }
     let calls = 0,
@@ -177,29 +189,103 @@ function Game({
       energy = new Map<string, number>();
     let batter = "",
       bowler = "";
+    let deadline = 0,
+      nextTurn = 0,
+      intro = ["", "", ""];
+    let history: number[] = [],
+      selected = 8,
+      styleName = "";
+    const pool = () =>
+      choices(
+        Array.from({ length: 11 }, (_, i) => player(rival(), i)),
+        history,
+        limit / 6,
+      );
+    function chooseOver() {
+      if (team === setup.home) {
+        const options = pool().filter((p) => !p.reason);
+        options.sort(
+          (a, b) =>
+            b.rating -
+            a.rating +
+            (state.balls >= 6 && state.balls < limit * 0.8 ? 35 : 0) *
+              (Number(b.role.includes("spin")) -
+                Number(a.role.includes("spin"))),
+        );
+        selected = options[0].i;
+        history.push(selected);
+        reset();
+      } else {
+        stage = "Choose";
+        phase = "SELECT_BOWLER";
+        message = "";
+        time = 0;
+        cam = 2;
+        event = null;
+      }
+    }
     function reset() {
       const seed = setup.seed + attempts + target * 101;
       const striker = player(team, state.striker),
-        opener = team === setup.home ? 9 : setup.xi.indexOf(setup.bowler);
-      const pace = player(rival(), (opener + Math.floor(state.balls / 6)) % 11);
+        pace = player(rival(), selected);
+      styleName = pace.role;
       batter = striker.team + striker.number;
       bowler = pace.team + pace.number;
+      const partner = player(team, state.partner);
+      const hand = (p: typeof striker) =>
+        p.role.includes("Left") ||
+        (!p.role.includes("spin") && p.number % 4 === 2)
+          ? "Left"
+          : "Right";
+      spin = pace.role.includes("spin");
+      const style = spin
+        ? pace.role
+        : pace.role.includes("Fast")
+          ? pace.role
+          : "Medium";
+      intro = [
+        striker.name + " · " + hand(striker) + "-hand bat",
+        partner.name + " · " + hand(partner) + "-hand bat",
+        pace.name +
+          " · " +
+          hand(pace) +
+          "-arm " +
+          style.toLowerCase().replace("left ", ""),
+      ];
+      deadline = performance.now() + 6000;
       d = {
+        keeper: Array.from({ length: 11 }, (_, i) => player(rival(), i)).find(
+          (p) => p.role === "Keeper",
+        )?.ratings,
+        style: pace.role,
+        left: hand(striker) === "Left",
+        leftArm: hand(pace) === "Left",
+        partnerName: partner.name,
+        partnerNumber: partner.number,
+        bowlerName: pace.name,
+        bowlerNumber: pace.number,
         seed,
         pitch: setup.pitch,
         weather: setup.weather,
-        line:
-          (random(seed) - 0.5) *
-          (team === setup.home && state.balls > 0 ? 0.81 : 0.19),
-        length: state.balls % 3 === 0 ? 8.05 : 5 + random(seed) * 1.6,
-        variation: state.balls % 3,
+        ...planBall(
+          seed,
+          state.balls,
+          limit,
+          hand(striker) === "Left",
+          spin,
+          eyes.get(batter) ?? 25,
+          target ? (target - state.runs) / Math.max(1, limit - state.balls) : 0,
+          pace.ratings.swingRating,
+        ),
         effort,
-        power: team === setup.home ? undefined : power,
+        power:
+          team === setup.home
+            ? spin
+              ? 65
+              : 65 + random(seed + 748) * 32
+            : power,
         around,
-        spin:
-          team === setup.home && state.balls >= 6
-            ? Math.floor(state.balls / 6) % 2 === 1
-            : spin,
+        spin,
         preset,
         foot,
         name: striker.name,
@@ -207,7 +293,7 @@ function Game({
         bat: striker.ratings,
         bowl: pace.ratings,
         field: player(rival(), (state.balls + 4) % 11).ratings,
-        eye: eyes.get(batter) ?? 50,
+        eye: eyes.get(batter) ?? 25,
         fatigue: energy.get(bowler) ?? 0,
         shine,
         scuffAsymmetry: 1 - shine,
@@ -217,6 +303,12 @@ function Game({
         dewFactor: setup.dewFactor,
         freeHit: state.freeHit,
       };
+      if (team !== setup.home) {
+        d.line = 0;
+        d.length = 5;
+        d.variation = 0;
+        d.plan = "Manual";
+      }
       stage = "Ready";
       phase = "PRE_BALL_BOWLER";
       time = 0;
@@ -225,7 +317,7 @@ function Game({
       shot = null;
       message = "";
       calls = manual = 0;
-      lastS = -Infinity;
+
       needle = 0.5;
       runLabel = "";
       arrows.clear();
@@ -254,11 +346,23 @@ function Game({
             bailFrame: event.bailFrame,
             drs: event.drs,
             contact: event.contact,
+            seed: d.seed,
+            plan: d.plan,
+            line: d.line,
+            length: d.length,
             angle: event.direction,
           }
         : null;
       const complete = event && ["Replay", "Result", "Review"].includes(stage);
       setHud({
+        pool: stage === "Choose" ? pool() : [],
+        preferred: setup.xi.indexOf(setup.bowler),
+        style: styleName,
+        intro,
+        countdown: Math.max(
+          0,
+          Math.ceil((deadline - performance.now()) / 1000),
+        ),
         score: complete ? score(state, event!) : state,
         bat: team === setup.home,
         stage,
@@ -278,7 +382,9 @@ function Game({
           1,
           Math.max(0, (time - release + 0.15) / (arrival(d) - release + 0.15)),
         ),
-        eye: d.eye ?? 50,
+        shotName: event?.family ?? "",
+        hint: time >= 0.42 && !event ? lineHint(d) : "",
+        eye: d.eye ?? 25,
         pace: Math.round(speedKmh(d)),
         preset,
         spin,
@@ -315,6 +421,10 @@ function Game({
         bailFrame: event.bailFrame,
         drs: event.drs,
         contact: event.contact,
+        seed: d.seed,
+        plan: d.plan,
+        line: d.line,
+        length: d.length,
         angle: event.direction,
       });
       attempts++;
@@ -325,15 +435,17 @@ function Game({
           Math.max(
             0,
             (d.eye ?? 50) +
-              (event.edge
-                ? -7
-                : event.missed
-                  ? shot
-                    ? -12
-                    : 2
-                  : event.runs >= 4
-                    ? 8
-                    : 4),
+              (event.wide
+                ? 0
+                : event.edge
+                  ? -3
+                  : event.missed
+                    ? shot
+                      ? -5
+                      : 2
+                    : event.runs >= 4
+                      ? 8
+                      : 4),
           ),
         ),
       );
@@ -366,6 +478,7 @@ function Game({
             target = 0;
             state = innings();
             stage = "Break";
+            deadline = performance.now() + 6500;
             phase = "INNINGS_BREAK";
             message = "Super Over";
             return;
@@ -382,6 +495,7 @@ function Game({
         }
         target = state.runs + 1;
         stage = "Break";
+        deadline = performance.now() + 6500;
         phase = "INNINGS_BREAK";
         message =
           "Target " +
@@ -398,6 +512,7 @@ function Game({
         records.current.at(-1)?.result !== "Wide"
       ) {
         stage = "Over";
+        deadline = performance.now() + 3500;
         phase = "OVER_END";
         message = "Over complete";
         return;
@@ -423,18 +538,16 @@ function Game({
           kind: stroke.toUpperCase(),
           angle,
           timing:
-            state.balls === 0
-              ? 0
-              : (random(d.seed + 81) - 0.5) *
-                (0.145 +
-                  (d.bowl?.deception ?? 75) * 0.0006 -
-                  (d.eye ?? 50) * 0.00055),
+            (random(d.seed + 81) - 0.5) *
+            (0.145 +
+              (d.bowl?.deception ?? 75) * 0.0006 -
+              (d.eye ?? 50) * 0.00055),
           loft,
         };
       if (team !== setup.home)
         shot = {
-          kind: random(d.seed + 13) > 0.76 ? "K" : "J",
-          angle: (random(d.seed + 29) - 0.5) * 3,
+          kind: random(d.seed + 13) > 0.96 - (d.eye ?? 25) * 0.004 ? "K" : "J",
+          angle: Math.sign(d.line) * (random(d.seed + 29) * 1.45),
           timing: (random(d.seed + 5) - 0.5) * 0.25 + (power - 50) * 0.00065,
         };
     }
@@ -445,8 +558,19 @@ function Game({
       d.error = reading.error;
     }
     function action(key: string) {
+      if (stage === "Choose") {
+        const pick = pool().find(
+          (p) => p.i === Number(key.split(":")[1]) && !p.reason,
+        );
+        if (key.startsWith("pick:") && pick) {
+          selected = pick.i;
+          history.push(selected);
+          reset();
+        }
+        return;
+      }
       if (stage === "Power") {
-        if (key === "a" || key === " ") {
+        if (key === " " || key === "enter") {
           gauge(performance.now());
           locked = true;
           begin();
@@ -459,7 +583,7 @@ function Game({
         (stage === "Ready" || (stage === "Live" && !event))
       ) {
         if (key.startsWith("arrow")) {
-          const direction = aim(arrows.size ? arrows : new Set([key]));
+          const direction = steer(angle, key);
           if (direction !== undefined) {
             angle = direction;
             d.foot = foot = Math.sin(angle) * 0.12;
@@ -489,7 +613,7 @@ function Game({
       }
       if (stage === "Walk" && key === " ") {
         cam = team === setup.home ? 0 : 2;
-        reset();
+        chooseOver();
         return;
       }
       if (stage === "Break" && key === " ") {
@@ -498,18 +622,20 @@ function Game({
         world.dispose();
         world = create();
         shine = 1;
+        history = [];
+        selected = 8;
         energy.clear();
         walk();
         return;
       }
       if (stage === "Over" && key === " ") {
-        reset();
+        chooseOver();
         return;
       }
       if (stage === "Ready") {
         const batting = team === setup.home;
         if (!batting) {
-          if (key === "a" || key === " ") {
+          if (key === " " || key === "enter") {
             stage = "Power";
             phase = "LOCK_PACE";
             start = performance.now();
@@ -526,15 +652,16 @@ function Game({
           if (key === "arrowup" || key === "arrowdown")
             d.length = Math.max(
               1,
-              Math.min(8.3, d.length + (key === "arrowup" ? 0.45 : -0.45)),
+              Math.min(10.5, d.length + (key === "arrowup" ? 0.45 : -0.45)),
             );
         }
         if (key === "p")
           d.preset = preset = presets[(presets.indexOf(preset) + 1) % 4];
         if (!batting) {
-          if ("zxc".includes(key)) d.variation = "zxc".indexOf(key);
+          if (["a", "s", "d", "f"].includes(key))
+            d.variation = [1, 0, 2, 3]["asdf".indexOf(key)];
           if (key === "o") d.around = around = !around;
-          if (key === "t") d.spin = spin = !spin;
+
           if (key === "shift") d.effort = effort = !effort;
         }
         if (key === " ") begin();
@@ -558,16 +685,13 @@ function Game({
         }
         if (event && !event.missed) {
           if (team === setup.home) {
-            if (event.runs >= 4 || event.result === "Caught") return;
+            if (
+              event.runs - Number(event.noBall) >= 4 ||
+              event.result === "Caught"
+            )
+              return;
             const now = performance.now();
-            if (key === "s") {
-              if (now - lastS > 340) {
-                lastS = now;
-                return;
-              }
-              lastS = -Infinity;
-              key = "enter";
-            }
+            if (key === "s") key = "enter";
             if ([" ", "enter", "b", "backspace"].includes(key)) {
               const legs = (d.runner ??= []);
               runCall(
@@ -604,18 +728,23 @@ function Game({
         }
         return;
       }
-      if ((stage === "Replay" || stage === "Result") && key === "v") {
+      if (
+        team !== setup.home &&
+        (stage === "Replay" || stage === "Result") &&
+        key === "v"
+      ) {
         if (
-          event?.missed &&
+          event?.lbw &&
           !d.freeHit &&
           !event.wide &&
           !event.noBall &&
-          event.drs.pitching &&
+          !event.drs.outsideLeg &&
           event.drs.impact &&
           event.drs.wickets &&
-          event.contact.y > 0.24
+          event.contact.y > 0.16
         )
           event.result = "LBW";
+        replay();
         message = "Appeal · " + event!.result;
         sound("Review");
         return;
@@ -635,7 +764,12 @@ function Game({
       }
       if (stage === "Review" && key.startsWith("seek:"))
         time = Number(key.slice(5));
-      if (stage === "Result" && key === "play") replay();
+      if (
+        team === setup.home &&
+        stage === "Result" &&
+        (key === "play" || key === "p")
+      )
+        replay();
       if (["Result", "Review", "Replay"].includes(stage) && key === " ")
         advance();
     }
@@ -651,6 +785,7 @@ function Game({
           arrows.delete(key);
           return;
         }
+        if (!e.repeat) nextTurn = performance.now() + 220;
         arrows.add(key);
         if (!e.repeat || team !== setup.home) command.current(key);
         return;
@@ -684,7 +819,7 @@ function Game({
         d.line +=
           error * (1.9 - (d.bowl?.controlRating ?? 75) / 100) +
           (random(d.seed + 41) - 0.5) * ((d.fatigue ?? 0) / 130 + 0.03);
-        d.length = Math.min(8.55, Math.max(1, d.length + error * 3));
+        d.length = Math.min(10.5, Math.max(0.5, d.length + error * 3));
         phase = "DELIVERY_FLIGHT";
         sound("Release");
       }
@@ -695,17 +830,13 @@ function Game({
       if (!event && step >= Math.round(arrival(d) * 240)) {
         phase = "BAT_CONTACT_OR_MISS";
         event = resolve(d, shot ?? { kind: "J", angle, timing: 1 });
-        if (
-          event.missed &&
-          event.result === "Bowled" &&
-          event.contact.y > 0.24 &&
-          event.contact.x < -0.045
-        ) {
-          event.result = "Dot";
-          event.bailFrame = null;
-        }
+        if (event.result === "LBW" && team !== setup.home) event.result = "Dot";
         if (!event.missed) sound(event.edge ? "Edge" : "Bat");
-        if (!event.missed && event.runs < 4 && event.result !== "Caught") {
+        if (
+          !event.missed &&
+          event.runs - Number(event.noBall) < 4 &&
+          event.result !== "Caught"
+        ) {
           d.pickup = event.end;
           d.throwEnd = 10.06;
           if (team !== setup.home) d.runsCalled = event.runs;
@@ -717,7 +848,9 @@ function Game({
       } else if (event) {
         phase = "FIELDING_AND_RUNNING";
         const fielded =
-          !event.missed && event.runs < 4 && event.result !== "Caught";
+          !event.missed &&
+          event.runs - Number(event.noBall) < 4 &&
+          event.result !== "Caught";
         const stop = event.path(event.end);
         const returnTime = fielded
           ? 0.38 +
@@ -727,7 +860,7 @@ function Game({
         if (time >= event.at + event.end + returnTime) {
           if (
             !event.missed &&
-            event.runs < 4 &&
+            event.runs - Number(event.noBall) < 4 &&
             (!event.noBall || team === setup.home)
           ) {
             if (
@@ -740,6 +873,8 @@ function Game({
                 time - event.at,
                 3.2 - (d.bat?.runningSpeed ?? 75) * 0.012,
               );
+              // Both runners travel between popping creases. At the keeper end,
+              // the incoming player changes with each completed length.
               const safe = Math.floor(position + 0.0001);
               event.runs = Math.min(calls, safe) + Number(event.noBall);
               event.result =
@@ -749,6 +884,8 @@ function Game({
                     ? "No ball"
                     : event.runs + " runs";
               if (event.result === "Run out") {
+                const returning = calls < position;
+                event.partnerOut = returning ? safe % 2 === 1 : safe % 2 === 0;
                 event.bailFrame = step;
                 event.end = time - event.at;
               }
@@ -783,13 +920,14 @@ function Game({
           sound(event.result);
           message = event.result;
           if (
-            event.runs >= 4 ||
+            event.runs - Number(event.noBall) >= 4 ||
             event.bailFrame !== null ||
-            event.result === "Caught"
+            ["Caught", "LBW"].includes(event.result)
           )
             replay();
           else {
             stage = "Result";
+            deadline = performance.now() + 2800;
             phase = "APPEAL_AND_DRS";
             time = event.at + event.end;
           }
@@ -798,6 +936,27 @@ function Game({
     }
     let buttons = "";
     function tick(now: number) {
+      if (
+        team === setup.home &&
+        (stage === "Ready" || (stage === "Live" && !event)) &&
+        now >= nextTurn
+      ) {
+        const turn = arrows.has("arrowleft")
+          ? "arrowleft"
+          : arrows.has("arrowright")
+            ? "arrowright"
+            : "";
+        if (turn) {
+          action(turn);
+          nextTurn = now + 38;
+        }
+      }
+      if (["Ready", "Result", "Over", "Break"].includes(stage)) {
+        if (stage !== "Ready" || team === setup.home) {
+          if (now >= deadline) action(" ");
+          update();
+        }
+      }
       const pad = navigator.getGamepads?.()[0];
       if (pad) {
         const key = pad.buttons[7]?.pressed
@@ -836,6 +995,7 @@ function Game({
         if (time >= event.at + event.end + 0.35) {
           time = event.at + event.end;
           stage = "Result";
+          deadline = performance.now() + 2800;
           phase = "APPEAL_AND_DRS";
           cam = snapshot;
         }
@@ -850,6 +1010,8 @@ function Game({
         d.variation,
         angle,
         stroke,
+        spin,
+        d.style,
         preset,
         stage,
         team,
@@ -866,7 +1028,10 @@ function Game({
           cam,
           q,
           false,
-          team === setup.home && stage === "Ready" ? angle : undefined,
+          team === setup.home &&
+            (stage === "Ready" || (stage === "Live" && !event))
+            ? angle
+            : undefined,
           phase,
         );
         last = signature;
@@ -896,8 +1061,17 @@ function Game({
     batting = hud.bat;
   const direction = sectors[(Math.round((hud.angle * 4) / Math.PI) + 8) % 8];
   const options = hud.spin
-    ? ["Leg break", "Googly", "Flipper"]
-    : ["Seam", "Outswing", "Inswing"];
+    ? [
+        hud.style === "Off spin"
+          ? "Off break"
+          : hud.style === "Leg spin"
+            ? "Leg break"
+            : "Wrist break",
+        hud.style === "Off spin" ? "Doosra" : "Googly",
+        "Slider",
+        "Flight",
+      ]
+    : ["Straight", "Outswing", "Inswing", "Slower"];
   function awards() {
     const stats = new Map<string, { runs: number; wickets: number }>();
     for (const entry of records.current) {
@@ -938,6 +1112,41 @@ function Game({
   }
   return (
     <main>
+      {stage === "Choose" && (
+        <div className="choose8">
+          <section>
+            <div className="eyebrow">
+              OVER {s.balls / 6 + 1} OF {hud.limit / 6}
+            </div>
+            <h3>Choose your bowler</h3>
+            <p>
+              {hud.limit === 30
+                ? "Five overs · 2 + 1 + 1 + 1"
+                : "No consecutive overs"}{" "}
+              · Overs used / quota
+            </p>
+            {hud.pool.map((p) => (
+              <button
+                key={p.i}
+                disabled={!!p.reason}
+                onClick={() => command.current("pick:" + p.i)}
+              >
+                <span>
+                  {p.name}
+                  {!s.balls && hud.preferred === p.i ? " ★" : ""}
+                  <small>
+                    {p.role} · {p.rating}
+                  </small>
+                </span>
+                <span>
+                  {p.done}/{p.cap}
+                  <small>{p.reason || "Select →"}</small>
+                </span>
+              </button>
+            ))}
+          </section>
+        </div>
+      )}
       {stage === "Full time" && awards()}
       <canvas ref={canvas} />
       {hud.cam === 1 && <div className="visor" />}
@@ -961,7 +1170,9 @@ function Game({
                 team * 15 +
                   (team === setup.home
                     ? setup.xi[Math.min(10, s.striker)]
-                    : Math.min(10, s.striker))
+                    : bestXI(roster.slice(team * 15, team * 15 + 15))[
+                        Math.min(10, s.striker)
+                      ])
               ].name
             }{" "}
             *
@@ -1017,10 +1228,19 @@ function Game({
           : hud.phase.replaceAll("_", " ")}{" "}
         {s.freeHit ? " · FREE HIT" : ""}
       </div>
+      {live && hud.shotName && <div className="readline">{hud.shotName}</div>}
+      {live && batting && hud.hint && (
+        <div className="readline">{hud.hint}</div>
+      )}
       {stage === "Review" && hud.review && (
         <div className="review">
           <h3>Third umpire</h3>
-          Pitching · {hud.review.pitching ? "In line" : "Outside"}
+          Pitching ·{" "}
+          {hud.review.pitching
+            ? "In line"
+            : hud.review.outsideLeg
+              ? "Outside leg"
+              : "Outside off"}
           <br />
           Impact · {hud.review.impact ? "In line" : "Outside"}
           <br />
@@ -1087,16 +1307,66 @@ function Game({
           </div>
         </div>
       )}
+      {["Walk", "Ready", "Power", "Live"].includes(stage) && (
+        <aside className="names">
+          {hud.intro.map((name, i) => (
+            <div key={i}>
+              <b>{["STRIKER", "PARTNER", "BOWLER"][i]}</b>
+              {name}
+            </div>
+          ))}
+          {(stage === "Power" || live || (ready && !batting)) && (
+            <div>
+              <b>{hud.pace} km/h</b>
+              <progress
+                max="100"
+                value={batting ? hud.pace / 1.6 : hud.power}
+              />
+              {batting ? " Pace" : " " + hud.power + "%"}
+            </div>
+          )}
+        </aside>
+      )}
       {hud.message && (
         <h2>
           {stage === "Replay" ? "▶ REPLAY · " : ""}
           {hud.message}
         </h2>
       )}
+      {!batting && (ready || stage === "Power") && (
+        <div className="target8">
+          <b>
+            {Math.abs(hud.line) < 0.12
+              ? "Stumps"
+              : hud.line > 0 !== hud.intro[0].includes("Left-hand")
+                ? "Off side"
+                : "Leg side"}
+          </b>
+          <div>
+            <i
+              style={{
+                left: 50 - hud.line * 48 + "%",
+                bottom: 6 + (hud.length - 1) * 9 + "%",
+              }}
+            />
+          </div>
+          {hud.length > 8.6
+            ? "Full toss"
+            : hud.length > 7.5
+              ? "Yorker"
+              : hud.length < 2.1
+                ? "Bouncer"
+                : hud.length > 5.6
+                  ? "Full"
+                  : "Good length"}
+        </div>
+      )}
       {stage === "Power" && (
         <div className="guide release">
           <div className="eyebrow">BOWLING · LOCK PACE</div>
-          <h3>{hud.pace} km/h</h3>
+          <h3>
+            {hud.pace} km/h · {hud.power}%
+          </h3>
           <div className="gauge">
             <span>No ball</span>
             <span>Fastest</span>
@@ -1104,7 +1374,7 @@ function Game({
             <i style={{ top: hud.needle * 100 + "%" }} />
           </div>
           <p>Stop the needle in the middle.</p>
-          {press("A · Release", "a")}
+          {press("Space · Release", "a")}
         </div>
       )}
       {(ready || live) && (
@@ -1119,7 +1389,7 @@ function Game({
           {batting ? (
             <div className="status">
               Eye {hud.eye} ·{" "}
-              {hud.eye < 40
+              {hud.eye < 20
                 ? "Shaken"
                 : hud.eye >= 70
                   ? "Locked In"
@@ -1138,7 +1408,7 @@ function Game({
             (batting ? (
               hud.canRun && (
                 <div className="row">
-                  {press(hud.runLabel || "S S · Run", "enter")}
+                  {press(hud.runLabel || "S · Run", "enter")}
                   {press("Recall", "b")}
                 </div>
               )
@@ -1148,7 +1418,10 @@ function Game({
           {!batting && lockedNotice(hud.locked, hud.needle)}
           {batting ? (
             <>
-              <h3>{direction}</h3>
+              <h3>
+                {Math.round((hud.angle * 180) / Math.PI)}° ·{" "}
+                {Math.cos(hud.angle) < -0.35 ? "Sweep" : direction}
+              </h3>
               <div className="wheel">
                 <div
                   style={{
@@ -1191,9 +1464,11 @@ function Game({
                   ? "Wait for the result"
                   : setup.assist
                     ? ready
-                      ? "Arrows aim · ↑ + → cover · Double S to run or recall."
-                      : "Double S to run. Repeat before halfway to recall, or after reaching the crease to turn."
-                    : "Aim with arrows. Press A, S or D in the stripes. Double S to run or recall."}
+                      ? "← clockwise · → counterclockwise · 3° per tap. Hold to rotate. ↑ straight · ↓ sweep."
+                      : hud.phase !== "FIELDING_AND_RUNNING"
+                        ? "Read the line. Adjust aim and choose A, S or D before contact."
+                        : "S to run. Repeat before halfway to recall, or after reaching the crease to turn."
+                    : "Aim with arrows. Press A, S or D in the stripes. S to run or recall."}
               </div>
               {!setup.assist && (
                 <div className="timing">
@@ -1208,19 +1483,19 @@ function Game({
               </h3>
               <div className="hint">
                 {ready
-                  ? "Arrow keys move the target. A starts the needle."
+                  ? "Arrows aim · ↑ fuller · ↓ shorter"
                   : "Power " + hud.power + "%"}
               </div>
               {ready && (
                 <>
                   <div className="row">
-                    {options.map((name, i) => (
+                    {[1, 0, 2, 3].map((i) => (
                       <button
-                        key={name}
+                        key={i}
                         className={hud.variation === i ? "active" : ""}
-                        onClick={() => command.current("zxc"[i])}
+                        onClick={() => command.current("sadf"[i])}
                       >
-                        {"ZXC"[i]} {name}
+                        {"SADF"[i]} {options[i]}
                       </button>
                     ))}
                   </div>
@@ -1229,17 +1504,21 @@ function Game({
                   </div>
                   <div className="row">
                     {press("↓", "arrowdown")}
-                    {hud.length > 7.5
-                      ? "Yorker"
-                      : hud.length > 5
-                        ? "Full"
-                        : "Good length"}
+                    {hud.length > 8.6
+                      ? "Full toss"
+                      : hud.length < 2.1
+                        ? "Bouncer"
+                        : hud.length > 7.5
+                          ? "Yorker"
+                          : hud.length > 5.6
+                            ? "Full"
+                            : "Good length"}
                     {press("↑", "arrowup")}
                   </div>
                   <div className="hint">
                     <div className="row">
                       {press(hud.around ? "Around" : "Over", "o")}
-                      {press(hud.spin ? "Spin" : "Pace", "t")}
+                      {hud.spin ? "Spin" : "Pace"}
                       {press("Shift +", "shift")}
                     </div>
                     {press("Field · " + hud.preset, "p")}
@@ -1249,10 +1528,15 @@ function Game({
             </>
           )}
           {ready &&
-            press(batting ? "Play ball   ·   Space" : "A · Start needle", " ")}
+            press(
+              batting
+                ? "Play now · " + hud.countdown + "s"
+                : "Space · Start needle",
+              " ",
+            )}
         </div>
       )}
-      {!ready && !live && stage !== "Power" && (
+      {!ready && !live && stage !== "Choose" && stage !== "Power" && (
         <nav>
           {stage === "Full time" ? (
             <button
@@ -1266,15 +1550,16 @@ function Game({
             <>
               {stage === "Result" && (
                 <>
-                  {press("V Appeal", "v")}
-                  {press("Replay", "play")}
+                  {batting ? press("P Replay", "play") : press("V Appeal", "v")}
                 </>
               )}
               {["Result", "Replay"].includes(stage) && press("R Review", "r")}
               {press(
                 stage === "Replay" || stage === "Walk"
                   ? "Skip  ·  Space"
-                  : "Continue  ·  Space",
+                  : stage === "Review"
+                    ? "Continue · Space"
+                    : "Next · " + hud.countdown + "s",
                 " ",
               )}
             </>
@@ -1406,7 +1691,15 @@ function App() {
   }
   function start(first: string) {
     sound("Start");
-    set({ ...setup, first, mode: "Friendly" });
+    const xi = bestXI(roster.slice(setup.home * 15, setup.home * 15 + 15));
+    set({
+      ...setup,
+      xi,
+      bowler: xi[8],
+      seed: Math.floor(Math.random() * 1000000),
+      first,
+      mode: "Friendly",
+    });
     play(true);
   }
   return (

@@ -1,3 +1,9 @@
+import {
+  bestXI,
+  validXI,
+  squadRole,
+  canBowl,
+} from "../../games/spl-t20-cricket/src/selection";
 import { useState } from "react";
 import players from "../../games/spl-t20-cricket/src/players_150.json";
 import { random } from "../../games/spl-t20-cricket/src/physics/match";
@@ -25,8 +31,10 @@ export function Ceremony({
   const [phase, set] = useState("TOSS"),
     [call, choose] = useState(""),
     [first, decide] = useState(config.first),
-    [xi, pick] = useState(Array.from({ length: 11 }, (_, i) => i)),
-    [bowler, open] = useState(9),
+    [xi, pick] = useState(
+      bestXI(players.slice(config.home * 15, config.home * 15 + 15)),
+    ),
+    [bowler, open] = useState(xi[8]),
     [preset, place] = useState(presets[0]);
   const result = random(config.seed + 171) < 0.5 ? "Heads" : "Tails",
     won = call === result;
@@ -86,6 +94,7 @@ export function Ceremony({
         ) : (
           <>
             <h3>Playing XI · {xi.length}/11</h3>
+            <p>5 batters · 1 keeper · 2 all-rounders · 2 pace · 1 spin</p>
             <div className="squad">
               {list.map((p, i) => (
                 <label key={i}>
@@ -98,18 +107,26 @@ export function Ceremony({
                       )
                     }
                   />
-                  {p.name} · {p.role}
+                  {p.name} · {squadRole(p)}
                 </label>
               ))}
             </div>
             <label>
               Opening bowler
-              <select value={bowler} onChange={(e) => open(+e.target.value)}>
-                {xi.map((i) => (
-                  <option value={i} key={i}>
-                    {list[i].name}
-                  </option>
-                ))}
+              <select
+                value={xi.includes(bowler) ? bowler : -1}
+                onChange={(e) => open(+e.target.value)}
+              >
+                <option disabled value={-1}>
+                  Choose bowler
+                </option>
+                {xi
+                  .filter((i) => canBowl(list[i]))
+                  .map((i) => (
+                    <option value={i} key={i}>
+                      {list[i].name}
+                    </option>
+                  ))}
               </select>
             </label>
             <label>
@@ -121,7 +138,9 @@ export function Ceremony({
               </select>
             </label>
             <button
-              disabled={xi.length !== 11 || !xi.includes(bowler)}
+              disabled={
+                !validXI(xi.map((i) => list[i])) || !xi.includes(bowler)
+              }
               onClick={() => lock(first, xi, bowler, preset)}
             >
               Lock XI and walk out

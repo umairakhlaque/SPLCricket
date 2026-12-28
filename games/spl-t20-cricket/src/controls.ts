@@ -52,3 +52,17 @@ export function runCall(
       : Math.min(3, Math.floor(from) + 1);
   legs.push({ start: time, from, to });
 }
+export function steer(angle: number, key: string) {
+  return (
+    ((key === "arrowup"
+      ? 0
+      : key === "arrowdown"
+        ? 180
+        : (Math.round((angle * 180) / Math.PI) +
+            (key === "arrowleft" ? 3 : -3) +
+            360) %
+          360) *
+      Math.PI) /
+    180
+  );
+}

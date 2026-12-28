@@ -55,7 +55,7 @@ export function ground(
   canvas.width = canvas.height = 2048;
   const ctx = canvas.getContext("2d")!;
   for (let i = 0; i < 32; i++) {
-    ctx.fillStyle = i % 2 ? "#397d42" : "#468e49";
+    ctx.fillStyle = i % 2 ? "#496731" : "#55783b";
     ctx.fillRect(0, i * 64, 2048, 64);
   }
   for (let i = 0; i < 300000; i++) {
@@ -74,12 +74,10 @@ export function ground(
   map.anisotropy = 8;
   grass.material.map = map;
   grass.receiveShadow = true;
-  grass.material.roughness = night ? 0.61 : 0.91;
+  grass.material.roughness = night ? 0.87 : 0.94;
   const strip = part(scene, "#c3a477", 0, -0.014, 0, 3.05, 0.04, 22.5);
   strip.receiveShadow = true;
   strip.material.roughness = 0.94;
-  for (const x of [-5, 5])
-    part(scene, "#9d975f", x, -0.017, 0, 3, 0.04, 22).material.roughness = 0.88;
   const dirt = document.createElement("canvas");
   dirt.width = 384;
   dirt.height = 2048;
@@ -98,6 +96,18 @@ export function ground(
   pitchMap.colorSpace = T.SRGBColorSpace;
   pitchMap.anisotropy = 8;
   strip.material.map = pitchMap;
+  for (const x of [-5, 5]) {
+    const practice = part(scene, "#998b58", x, -0.017, 0, 3, 0.04, 22);
+    practice.material.map = pitchMap;
+    practice.receiveShadow = true;
+  }
+  const detail = new T.CanvasTexture(dirt);
+  detail.wrapS = detail.wrapT = T.RepeatWrapping;
+  detail.repeat.set(46, 8);
+  detail.anisotropy = 8;
+  grass.material.bumpMap = detail;
+  grass.material.bumpScale = 0.012;
+
   for (const sign of [-1, 1]) {
     for (const z of [10.06, 8.84])
       part(scene, "white", 0, 0.013, z * sign, 3.6, 0.006, 0.045);
@@ -296,12 +306,24 @@ export function player(scene: T.Scene, kit: string, batting = false) {
   const head = new T.Group();
   root.add(head);
   head.position.y = 1.46;
-  part(head, skin, 0, 0.14, 0, 0.103, 0.142, 0.113, sphere);
-  part(head, "#39231d", 0, 0.069, -0.023, 0.093, 0.074, 0.095, sphere);
+  part(head, skin, 0, 0.14, 0, 0.097, 0.136, 0.109, sphere);
+  part(head, "#39231d", 0, 0.069, -0.023, 0.084, 0.064, 0.093, sphere);
   part(head, skin, 0, 0.109, -0.065, 0.081, 0.067, 0.056, sphere);
   part(head, skin, 0, 0.12, -0.117, 0.019, 0.032, 0.022, sphere);
-  part(head, "#492620", 0, 0.083, -0.119, 0.035, 0.004, 0.005, sphere);
+  part(head, "#492620", 0, 0.083, -0.119, 0.025, 0.003, 0.005, sphere);
   for (const side of [-1, 1]) {
+    part(
+      head,
+      "#33201b",
+      side * 0.041,
+      0.166,
+      -0.106,
+      0.029,
+      0.006,
+      0.006,
+      sphere,
+    ).rotation.z = side * 0.12;
+    part(head, skin, side * 0.057, 0.115, -0.082, 0.029, 0.023, 0.024, sphere);
     part(head, skin, side * 0.102, 0.128, 0, 0.017, 0.033, 0.019, sphere);
     part(
       head,
@@ -570,9 +592,18 @@ export function player(scene: T.Scene, kit: string, batting = false) {
   return { root, legs, reach, identify, step, head };
 }
 export function shadow(scene: T.Scene, size: number) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext("2d")!,
+    fade = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  fade.addColorStop(0, "white");
+  fade.addColorStop(1, "transparent");
+  ctx.fillStyle = fade;
+  ctx.fillRect(0, 0, 64, 64);
   const m = new T.Mesh(
     new T.CircleGeometry(size, 24),
     new T.MeshBasicMaterial({
+      map: new T.CanvasTexture(canvas),
       color: 0x06101a,
       transparent: true,
       opacity: 0.47,
