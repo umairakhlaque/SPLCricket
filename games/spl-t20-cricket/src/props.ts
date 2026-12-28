@@ -83,7 +83,7 @@ export function makeTrail(scene: T.Scene) {
       let last = at(0);
       if (!last) return void (mesh.visible = false);
       mesh.visible = true;
-      const near = Math.max(1, eye.distanceTo(last) * 0.045), prev = last.clone();
+      const near = Math.max(0.3, eye.distanceTo(last) * 0.045), prev = last.clone();
       for (let i = 0; i < N; i++) {
         const p: T.Vector3 = at(i) ?? last!, dir = i ? prev.clone().sub(p) : last!.clone().sub(at(1) ?? last!), side = dir.cross(eye.clone().sub(p)).normalize().multiplyScalar(0.03 * near * (1 - i / N));
         pos.set([p.x + side.x, p.y + side.y, p.z + side.z, p.x - side.x, p.y - side.y, p.z - side.z], i * 6);
