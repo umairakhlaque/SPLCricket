@@ -1548,6 +1548,15 @@ function Game({
     </main>
   );
 }
+let can3D: boolean | undefined;
+function supports3D() {
+  if (can3D === undefined) {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    can3D = !!gl;
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+  }
+  return can3D;
+}
 function App() {
   const [setup, set] = useState(defaults),
     [playing, play] = useState(false);
@@ -1578,6 +1587,16 @@ function App() {
     save([]);
     sound("Exit");
   }
+  if ((online || playing) && !supports3D())
+    return (
+      <div className="hero loading">
+        <div>
+          <h1>SPL <em>T20</em></h1>
+          <p>This browser has 3D graphics switched off, so the match cannot start. Open the game in an up-to-date Chrome, Edge, Safari or Firefox, and turn on hardware acceleration in the browser settings.</p>
+          <button onClick={leave}>Back to menu</button>
+        </div>
+      </div>
+    );
   if ((online || playing) && !assets) return <Loading part={part} failed={failed} retry={prepare} />;
   if (online && assets)
     return (
