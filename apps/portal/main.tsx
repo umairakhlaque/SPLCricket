@@ -1,6 +1,7 @@
+import {ShotClock,Compass} from "./ShotGuide"
 import { bestXI, choices } from "../../games/spl-t20-cricket/src/selection";
 import {
-  steer,
+  swingOffset,steer,
   sectors,
   releaseGauge,
   runCall,
@@ -113,7 +114,7 @@ function Game({
     cam: 0,
     q: 1,
     message: "",
-    meter: 0,
+    offset:null as number|null,feedback:"",
     target: 0,
     variation: 0,
     angle: 0,
@@ -157,6 +158,7 @@ function Game({
       frame = 0,
       last = "",
       step = 0;
+    let lateAttempt:number|null=null;
     let d: Delivery,
       shot: Shot | null = null,
       event: ReturnType<typeof resolve> | null = null;
@@ -314,7 +316,7 @@ function Game({
       time = 0;
       step = 0;
       event = null;
-      shot = null;
+      shot = null;lateAttempt=null;
       message = "";
       calls = manual = 0;
 
@@ -378,10 +380,8 @@ function Game({
         variation: d.variation,
         line: d.line,
         length: d.length,
-        meter: Math.min(
-          1,
-          Math.max(0, (time - release + 0.15) / (arrival(d) - release + 0.15)),
-        ),
+        offset:event?shot?.timing??lateAttempt:(!setup.assist&&shot?shot.timing:swingOffset(time,arrival(d))),
+        feedback:event?(event.missed?(event.wide?"Wide":event.result==="LBW"?"LBW":event.result==="Bowled"?"Bowled":"Miss"):event.edge?"Edge":"Contact"):"",
         shotName: event?.family ?? "",
         hint: time >= 0.42 && !event ? lineHint(d) : "",
         eye: d.eye ?? 25,
@@ -677,11 +677,15 @@ function Game({
           shot = {
             kind: key.toUpperCase(),
             angle,
-            timing:
-              Math.round((performance.now() - start) * 0.24) / 240 - arrival(d),
+            timing:swingOffset((performance.now()-start)/1000,arrival(d)),
             loft,
           };
           return;
+        }
+        if(event?.missed&&!shot&&team===setup.home&&lateAttempt===null&&["a","s","d"].includes(key)){
+          const delay=(performance.now()-start)/1000-event.at
+          if(delay>=0&&delay<=.32)lateAttempt=swingOffset(event.at+delay,event.at)
+          return
         }
         if (event && !event.missed) {
           if (team === setup.home) {
@@ -1361,6 +1365,7 @@ function Game({
                   : "Good length"}
         </div>
       )}
+      {batting&&(live||stage==="Result"||stage==="Replay")&&<ShotClock offset={hud.offset} assist={setup.assist} result={hud.feedback}/>}
       {stage === "Power" && (
         <div className="guide release">
           <div className="eyebrow">BOWLING · LOCK PACE</div>
@@ -1374,7 +1379,7 @@ function Game({
             <i style={{ top: hud.needle * 100 + "%" }} />
           </div>
           <p>Stop the needle in the middle.</p>
-          {press("Space · Release", "a")}
+          {press("Space · Release", " ")}
         </div>
       )}
       {(ready || live) && (
@@ -1422,13 +1427,7 @@ function Game({
                 {Math.round((hud.angle * 180) / Math.PI)}° ·{" "}
                 {Math.cos(hud.angle) < -0.35 ? "Sweep" : direction}
               </h3>
-              <div className="wheel">
-                <div
-                  style={{
-                    transform: "rotate(" + hud.angle + "rad)",
-                  }}
-                />
-              </div>
+              <Compass angle={hud.angle}/>
               {ready && (
                 <div className="row">
                   {["←", "↑", "↓", "→"].map((label, i) => (
@@ -1468,13 +1467,8 @@ function Game({
                       : hud.phase !== "FIELDING_AND_RUNNING"
                         ? "Read the line. Adjust aim and choose A, S or D before contact."
                         : "S to run. Repeat before halfway to recall, or after reaching the crease to turn."
-                    : "Aim with arrows. Press A, S or D in the stripes. S to run or recall."}
+                    : "Aim with arrows. Press A, S or D in the centre band. S to run or recall."}
               </div>
-              {!setup.assist && (
-                <div className="timing">
-                  <i style={{ left: hud.meter * 100 + "%" }} />
-                </div>
-              )}
             </>
           ) : (
             <>

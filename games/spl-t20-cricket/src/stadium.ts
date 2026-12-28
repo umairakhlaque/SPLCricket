@@ -30,11 +30,20 @@ export function ground(
   home: string,
   away: string,
 ) {
-  scene.background = new T.Color(night ? "#172844" : "#b3d2e4");
+  const horizon=document.createElement("canvas")
+  horizon.width=16;horizon.height=512
+  const sky=horizon.getContext("2d")!
+  const skyFade=sky.createLinearGradient(0,0,0,512)
+  skyFade.addColorStop(0,night?"#091427":"#579cdf")
+  skyFade.addColorStop(.42,night?"#344563":"#d3e6ee")
+  skyFade.addColorStop(1,night?"#748091":"#fff3d8")
+  sky.fillStyle=skyFade;sky.fillRect(0,0,16,512)
+  const env=new T.CanvasTexture(horizon);env.colorSpace=T.SRGBColorSpace
+  scene.background=env
   scene.fog = new T.FogExp2(night ? 0x132447 : 0xbad8e7, 0.0028);
-  scene.add(new T.HemisphereLight(0xe7f4ff, 0xc0b198, night ? 1.55 : 1.85));
-  const key = new T.DirectionalLight(night ? 0xe1eeff : 0xffe1b3, 2);
-  key.position.set(-25, 48, 22);
+  scene.add(new T.HemisphereLight(0xe7f4ff, 0xc0b198, night ? 1.24 : 1.57));
+  const key = new T.DirectionalLight(night ? 0xe1eeff : 0xffe1b3, 2.52);
+  key.position.set(-32, 43, 26);
   key.castShadow = true;
   Object.assign(key.shadow.camera, {
     left: -16,
@@ -48,7 +57,7 @@ export function ground(
   key.shadow.mapSize.set(1536, 1536);
   key.shadow.normalBias = 0.012;
   scene.add(key);
-  const rim = new T.DirectionalLight(0xc6ecff, 2.2);
+  const rim = new T.DirectionalLight(0xd0e4ff, 1.55);
   rim.position.set(10, 9, -18);
   scene.add(rim);
   const canvas = document.createElement("canvas");
@@ -61,6 +70,9 @@ export function ground(
   for (let i = 0; i < 300000; i++) {
     ctx.fillStyle = i % 2 ? "#15260d24" : "#cdff9e24";
     ctx.fillRect(random(i) * 2048, random(i + 371) * 2048, 1, 3);
+  }
+  for(let col=0;col<22;col++){
+    ctx.fillStyle=col%2?"#eeffb30b":"#0a220f0b";ctx.fillRect(col*94,0,94,2048)
   }
   ctx.strokeStyle = "#ffffffae";
   ctx.lineWidth = 1.7;
@@ -92,10 +104,23 @@ export function ground(
       i % 3 === 0 ? "#ffffff68" : worn ? "#50290536" : "#58361719";
     soil.fillRect(x, y, 1 + random(i + 889) * 4, random(i + 445) * 7);
   }
+  // Break up the uniform mat at both popping creases with rubbed earth and boot marks.
+  for(const end of [220,1828]){
+    for(const x of [120,210,260]){
+      const patch=soil.createRadialGradient(x,end,2,x,end,104)
+      patch.addColorStop(0,"#78513054");patch.addColorStop(1,"#815b3900")
+      soil.fillStyle=patch;soil.fillRect(x-104,end-104,208,208)
+    }
+    for(let i=0;i<460;i++){
+      const x=82+random(i+end)*218,y=end+(random(i+end+26)-.5)*182
+      soil.fillStyle=i%3?"#66462e27":"#fff1be6b"
+      soil.beginPath();soil.ellipse(x,y,1+random(i)*2,2+random(i+6)*5,random(i+2)*3,0,Math.PI*2);soil.fill()
+    }
+  }
   const pitchMap = new T.CanvasTexture(dirt);
   pitchMap.colorSpace = T.SRGBColorSpace;
   pitchMap.anisotropy = 8;
-  strip.material.map = pitchMap;
+  strip.material.map=pitchMap;strip.material.bumpMap=pitchMap;strip.material.bumpScale=.008;
   for (const x of [-5, 5]) {
     const practice = part(scene, "#998b58", x, -0.017, 0, 3, 0.04, 22);
     practice.material.map = pitchMap;
@@ -295,6 +320,10 @@ export function player(scene: T.Scene, kit: string, batting = false) {
     ctx.lineTo(x - 54, 256);
     ctx.lineTo(x - 70, 256);
     ctx.fill();
+  }
+  for(const x of [128,384]){
+    ctx.fillStyle="#101f4270";ctx.beginPath();ctx.moveTo(x-14,64);ctx.lineTo(x+15,64);ctx.lineTo(x+24,248);ctx.lineTo(x-22,248);ctx.fill()
+    ctx.strokeStyle="#fff6c3c9";ctx.lineWidth=3;ctx.stroke()
   }
   shirt.material.map = new T.CanvasTexture(fabric);
   shirt.material.map.colorSpace = T.SRGBColorSpace;

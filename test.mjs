@@ -243,3 +243,17 @@ console.log(
   "2,000 quota simulations, targeting, variation, mirrored shots, hops and keeper catches passed",
   caught8,
 );
+
+import {swingOffset,timingCue} from './games/spl-t20-cricket/src/controls.ts'
+for(const speed of [65,95,140,160]){
+ const at=arrival({...delivery,power:(speed-90)/.6})
+ for(const [delta,label] of [[-.06,'Early'],[0,'On time'],[.06,'Late']]){
+ const error=swingOffset(at-.125+delta,at)
+ const cue=timingCue(error)
+ assert.equal(cue.label,label)
+ assert.equal(Math.sign(cue.position-50),Math.sign(delta))
+ assert.equal(cue.ms,Math.round(Math.round(delta*240)*1000/240))
+ }
+}
+assert(timingCue(-2).position>=0&&timingCue(1).position<=100)
+console.log("Timing bar, manual swing lead and early / on time / late passed")

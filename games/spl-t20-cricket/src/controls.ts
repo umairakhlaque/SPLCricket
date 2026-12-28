@@ -66,3 +66,12 @@ export function steer(angle: number, key: string) {
     180
   );
 }
+
+// The button begins a 30-tick downswing. Offset is relative to ideal contact.
+export function swingOffset(elapsed:number,arrival:number){
+ return (Math.round(elapsed*240)+30-Math.round(arrival*240))/240
+}
+export function timingCue(offset:number){
+ const ms=Math.round(offset*1000)
+ return {ms,label:Math.abs(ms)<=32?"On time":ms<0?"Early":"Late",position:Math.min(98,Math.max(2,50+ms/3.2))}
+}

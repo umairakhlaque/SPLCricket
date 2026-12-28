@@ -133,17 +133,28 @@ export function view(
     new T.MeshBasicMaterial({ color: 0xff2299 }),
   );
   scene.add(dot);
-  const arrow = new T.ArrowHelper(
-    new T.Vector3(0, 0, -1),
-    new T.Vector3(),
-    5,
-    0xffe16a,
-    0.9,
-    0.55,
-  );
-  scene.add(arrow);
-  const shaft = part(scene, "#ffe267", 0, 0, 0, 0.085, 0.02, 4.2);
-  shaft.material.emissive.set(0xf8b82d);
+  // One ground-aligned decal, tapered with a hollow point and distance marks.
+  const guide=document.createElement("canvas")
+  guide.width=256;guide.height=1024
+  const ink=guide.getContext("2d")!
+  const beam=ink.createLinearGradient(0,178,0,992)
+  beam.addColorStop(0,"#55ffdf");beam.addColorStop(.45,"#45e0cb9e");beam.addColorStop(1,"#32ffc300")
+  ink.lineJoin="round";ink.lineCap="round"
+  ink.fillStyle=beam
+  ink.fill(new Path2D("M78 178 L178 178 L135 1000 L121 1000Z"))
+  ink.lineWidth=6;ink.strokeStyle=beam
+  ink.stroke(new Path2D("M78 178L121 1000 M178 178L135 1000"))
+  function tip(path:string,color:string){
+   const shape=new Path2D(path)
+   ink.lineWidth=17;ink.strokeStyle="#042036c9";ink.stroke(shape)
+   ink.fillStyle=color;ink.fill(shape);ink.lineWidth=4;ink.strokeStyle="#edfffa";ink.stroke(shape)
+  }
+  tip("M128 18 L236 202 L128 144 L20 202 Z","#43ffd6")
+  tip("M74 245 L128 205 L182 245 L182 277 L128 240 L74 277Z","#17cbb1")
+  const texture=new T.CanvasTexture(guide)
+  texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=8
+  const arrow=new T.Mesh(new T.PlaneGeometry(1.05,4.7),new T.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false}))
+  arrow.rotation.x=-Math.PI/2;arrow.renderOrder=2;scene.add(arrow)
   const tracker = new T.Mesh(
     new T.RingGeometry(0.105, 0.131, 36),
     new T.MeshBasicMaterial({
@@ -377,13 +388,15 @@ export function view(
         m.position.set(pt.x, pt.y, pt.z);
       }
     });
-    arrow.visible = shaft.visible = aim !== undefined;
-    if (aim !== undefined) {
-      const direction = new T.Vector3(Math.sin(aim), 0, -Math.cos(aim));
-      arrow.position.set(contact.x, 0.065, 8.45);
-      arrow.setDirection(direction);
-      shaft.position.copy(arrow.position).addScaledVector(direction, 2.1);
-      shaft.rotation.y = -aim;
+    arrow.visible=aim!==undefined
+    if(aim!==undefined){
+       // Keep the tail at the guard mark, independent of the unrevealed ball.
+       const back=Math.max(0,-Math.cos(aim))
+       const length=4.7-2.65*back
+       arrow.scale.set(1-.41*back,length/4.7,1)
+       arrow.position.set(Math.sin(aim)*length/2,.038,8.48-Math.cos(aim)*length/2)
+       arrow.rotation.z=-aim
+       arrow.material.opacity=1-.56*T.MathUtils.smoothstep(time,release-.24,release+.12)
     }
     tracker.visible =
       phase !== "WALK_OUT" && time >= release && (!event || delta < event.end);
@@ -745,6 +758,7 @@ export function view(
           if (o instanceof T.InstancedMesh) o.dispose();
         }
       });
+      if(scene.background instanceof T.Texture)scene.background.dispose();
       key.shadow.dispose();
       renderer.dispose();
     },
