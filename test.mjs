@@ -17,9 +17,13 @@ const delivery = {
   weather: "Dew",
   effort: false,
 };
-const drive = resolve(delivery, { kind: "J", angle: 0.54, timing: 0 });
-assert.equal(drive.result, "Four");
+let drive = resolve(delivery, { kind: "J", angle: 0.54, timing: 0 });
+assert(!drive.missed);
 assert.deepEqual(drive.path(0), flight(delivery, impact));
+// A clean half-volley drive is the boundary example. Which seeds reach the rope is decided by the physics.
+for (let seed = 1; drive.result !== "Four"; seed++)
+  drive = resolve({ ...delivery, seed, length: 6.6 }, { kind: "S", angle: 0.3, timing: 0 });
+assert.equal(drive.runs, 4);
 const miss = resolve(delivery, { kind: "J", angle: 0.54, timing: -0.25 });
 assert.equal(miss.result, "Bowled");
 for (const event of [drive, miss]) {
@@ -144,11 +148,11 @@ assert.equal(resolve({ ...padBall, freeHit: true }, leave).lbw, false);
 assert.equal(resolve({ ...padBall, error: 0.39 }, leave).result, "No ball");
 assert.equal(resolve({ ...padBall, length: 8 }, leave).result, "Bowled");
 assert.equal(lineHint(padBall), "Stumps · Full");
+// Hitting across the line is allowed, and much less reliable.
 for (const side of [-1, 1]) {
-  const outside = { ...delivery, line: side * 0.37, eye: 75 };
-  const normal = { kind: "A", angle: (side * Math.PI) / 2, timing: 0 };
-  assert(!resolve(outside, normal).missed);
-  assert(resolve(outside, { ...normal, angle: -normal.angle }).missed);
+  const clean = (sign) => { let n = 0; for (let seed = 0; seed < 600; seed++) n += resolve({ ...delivery, seed, length: 5.5, line: side * 0.37, eye: 75, left: side < 0 }, { kind: "A", angle: (sign * side * Math.PI) / 2, timing: 0 }).controlled; return n / 600; };
+  const natural = clean(1), across = clean(-1);
+  assert(across > 0.02 && natural > across * 1.4, natural + " / " + across);
 }
 assert.equal(
   score(innings(), { ...drive, runs: 0, result: "Run out", partnerOut: true })

@@ -1,6 +1,14 @@
-# Solihull Premier League · V10 development build
+# Solihull Premier League · V10.1 development build
 
 Use Node 24 or newer. Run `npm ci`, then `npm run dev`. Open the printed address in a WebGL 2 browser. Run `npm test`, `npm run build` and `node harness.mjs` for match checks, the production bundle and two 240 Hz JSON traces. The Vite dev and preview servers host the in-memory room endpoint. Static hosting supports local play only.
+
+## V10.1 cricket intelligence
+
+- **Pitch marker.** The bowler commits first, and the marker shows the simulated pitching point before the run-up: 2, 1.75, 1.5, 1 or 0.5 seconds from Beginner to Legend. An orange hoop means a full toss. Set it in Full match & settings.
+- **Batting.** Aim with the arrows and choose A normal, S punch, D hard, W defend or X leave. Shift lofts. Line, length, height and aim pick one of 25 strokes. Any stroke is allowed on any ball, but unsuitable ones are riskier.
+- **Confidence.** Each batter has their own value per innings. It appears beside the name.
+- **Readouts.** Pace and turn come from the simulated flight, and estimates are labelled. Ball feedback can be Full, Brief or Off in the match menu.
+- **Tuning.** All balance values are in `games/spl-t20-cricket/src/tuning.ts`. `npm test` runs the seeded gameplay checks in `gameplay.test.mjs`.
 
 ## Playing
 
@@ -13,7 +21,7 @@ Bat first and Bowl first start quick friendlies. Full match & settings opens the
 
 ## Scope
 
-V10 replaces the procedural figures, stadium and lighting. Players are rigged human models with six faces, simulated kit and authored batting, bowling and fielding movement. Every pose is calculated from the delivery and the time, so live play and replays always match. `physics/match.ts` is unchanged and still decides every result. The review waveform is synthetic. The online mode uses turn submissions and omits the full local ceremony and review flow.
+V10 replaces the procedural figures, stadium and lighting. Players are rigged human models with six faces, simulated kit and authored batting, bowling and fielding movement. Every pose is calculated from the delivery and the time, so live play and replays always match. `physics/match.ts` decides every result. The review waveform is synthetic. The online mode uses turn submissions and omits the full local ceremony and review flow.
 
 - `assets.ts` loads models, textures and faces once. `rig.ts` holds the skeleton and limb solver, `motion.ts` the cricket actions, `kit.ts` the shirts.
 - `stadium.ts` builds the ground, light and crowd. `props.ts` holds the bat, ball, stumps and dust. `view.ts` directs the match and cameras.

@@ -929,3 +929,40 @@ h2{top:200px;bottom:auto}
 .release .gauge{height:clamp(104px,25vh,250px)}
 @media (max-height:620px){.menu{z-index:7}.guide.release{padding:10px 60px 10px 12px;width:236px}}
 @media (max-height:480px){.banner b{font-size:34px}.banner{bottom:28%}}
+
+/* ---- V10.1 readouts ---- */
+.meter9{position:absolute;z-index:3;left:2vw;top:9vh;min-width:168px;padding:10px 14px 11px;border-radius:8px;background:linear-gradient(150deg,#081c33e6,#051226dc);font-variant-numeric:tabular-nums;pointer-events:none}
+.meter9 small{display:block;font:600 12px Arial,sans-serif;color:#b7cddd}
+.meter9 b{display:block;margin:3px 0 4px;font:italic 900 23px/1.1 Arial,sans-serif;letter-spacing:-.02em}
+.meter9 em{font-size:14px;letter-spacing:0}
+.meter9 .green{color:#6df0a4}.meter9 .yellow{color:#ffd451}.meter9 .red{color:#ff7f73}
+.seg{display:flex;gap:3px;margin:5px 0}
+.seg i{position:static;display:block;flex:1;width:auto;height:6px;border-radius:2px;background:#ffffff24}
+.seg i.green{background:#6df0a4}.seg i.yellow{background:#ffd451}.seg i.red{background:#ff7f73}
+.bar-bat .mind{position:static;display:inline-block;align-self:center;flex:none;width:38px;height:5px;border-radius:3px;background:#ffffff26;overflow:hidden}
+.mind u{display:block;height:100%;background:#ffd451;transition:width .3s}
+.mind.low u{background:#ff7f73}.mind.high u{background:#6df0a4}
+.report9{position:absolute;z-index:3;left:2vw;bottom:calc(2.4vh + 78px);width:264px;padding:13px 16px;border-radius:8px;background:linear-gradient(150deg,#081c33ee,#051226e2);animation:slide .3s ease-out}
+.report9 h4{margin:0 0 7px;font:italic 900 21px/1.1 Arial,sans-serif;letter-spacing:-.02em}
+.report9 dl{margin:0}
+.report9 dl>div{display:flex;justify-content:space-between;padding:3px 0;font-size:13px}
+.report9 dt{color:#a9c3d6}.report9 dd{margin:0;font-weight:700}
+.report9 .good{color:#6df0a4}.report9 .bad{color:#ff9d93}
+.report9 p{margin:8px 0 0;font-weight:700;font-size:13px}
+.soft button{padding-block:7px;font-size:12px}
+@media (prefers-reduced-motion:reduce){.report9{animation:none}}
+@media (max-width:760px){
+.meter9{top:112px;left:3vw;min-width:0;padding:7px 10px}
+.meter9 b{font-size:17px}
+.bar-bat .mind{width:20px}
+.report9{left:3vw;top:200px;bottom:auto;width:210px;padding:9px 12px}
+.shotclock{left:auto;right:3vw;transform:none;width:min(200px,52vw)}
+}
+@media (max-height:480px){.report9{bottom:84px;padding:8px 12px}.meter9{top:52px;padding:6px 10px}}
+/* Nothing may cover the pitch marker. */
+.readline{top:9vh!important;bottom:auto!important}
+.report9 p{letter-spacing:0;text-transform:none}
+.row.soft{justify-content:stretch}
+.row.soft button{flex:1;white-space:nowrap;padding-inline:6px}
+@media (max-width:760px){.readline{top:196px!important}.report9{top:auto;bottom:92px}}
+@media (max-height:480px) and (min-width:761px){.readline{top:12px!important}}

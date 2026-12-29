@@ -115,21 +115,29 @@ export function handsTo(p: Pose, at: T.Vector3, amount: number, gap = 0.07) {
 // ---------------------------------------------------------------- batting
 export type Swing = { family: string; power: number; angle: number; played: boolean; lofted: boolean };
 export type BatPose = { top: T.Vector3; down: T.Vector3; face: T.Vector3 };
-const SWEET = 0.63;
+const SWEET = 0.63, CROSS = /Hook|cut|Cut|weep|Switch/, LOW = /weep|Scoop/, SQUARE = /cut|Cut|Reverse|Switch/;
 const STANCE: Key = [-9, -0.2, 0.86, 9.02, 0.16, -0.93, 0.33];
 /** Authored right-handed: x is toward off, z toward the keeper. Hands then blade direction. */
 function strokeKeys(s: Swing, ball: T.Vector3, load: number): Key[] {
-  const cross = /Hook|Cut|weep/.test(s.family), low = /weep/.test(s.family), glance = s.family === "Glance", w = s.power;
+  const cross = CROSS.test(s.family), low = LOW.test(s.family), glance = s.family === "Glance", w = s.power;
+  if (s.family === "Leave") // hands high, bat out of the way
+    return [[load, ...STANCE.slice(1)] as Key, [-0.2, -0.16, 1.2, 9.2, 0.1, 0.85, 0.5], [0, -0.2, 1.42, 9.12, 0.25, 0.92, 0.3], [0.3, -0.2, 1.42, 9.12, 0.25, 0.92, 0.3], [0.6, -0.2, 1.1, 9.1, 0.2, 0.4, 0.6]];
+  if (s.family === "Defence")
+    return [[load, ...STANCE.slice(1)] as Key, [-0.22, -0.18, 0.98, 9.16, 0.1, -0.45, 0.88], [-0.07, -0.12, 0.92, 8.86, 0.04, -0.9, 0.42], [0, 0, 0, 0, 0.02, -0.97, 0.22], [0.1, -0.1, 0.9, 8.5, 0.02, -0.97, 0.18], [0.5, -0.12, 0.9, 8.52, 0.02, -0.98, 0.16]];
+  if (s.family === "Scoop") // under the ball and up over the shoulder
+    return [[load, ...STANCE.slice(1)] as Key, [-0.2, -0.1, 0.8, 9.0, 0.15, -0.72, -0.1], [-0.07, -0.08, 0.72, 8.92, 0.2, -0.62, -0.72], [0, 0, 0, 0, 0.16, -0.42, -0.9], [0.09, -0.1, 0.92, 8.72, 0.05, 0.45, -0.88], [0.2, -0.16, 1.16, 8.82, -0.12, 0.95, -0.2], [0.45, -0.22, 1.2, 8.95, -0.2, 0.85, 0.5]];
+  if (s.family === "Helicopter") // whipped through, then round over the head
+    return [[load, ...STANCE.slice(1)] as Key, [-0.2, -0.14, 1.12, 9.32, 0.1, 0.62, 0.78], [-0.08, -0.12, 0.96, 9.05, 0.08, -0.3, 0.95], [0, 0, 0, 0, 0.04, -0.98, 0.05], [0.07, -0.12, 0.98, 8.42, -0.06, -0.35, -0.94], [0.15, -0.16, 1.3, 8.42, -0.22, 0.7, -0.68], [0.25, -0.2, 1.62, 8.66, -0.1, 0.72, 0.68], [0.36, -0.18, 1.66, 8.78, 0.5, 0.1, 0.86], [0.55, -0.2, 1.52, 8.8, 0.86, 0.3, 0.2]];
   if (cross) {
-    const cut = s.family === "Cut" || s.family === "Reverse sweep";
+    const cut = SQUARE.test(s.family), high = s.family === "Uppercut" || s.family === "Slog sweep" ? 0.42 : 0, short = s.family === "Late cut" ? 0.45 : 0;
     return [
       [load, ...STANCE.slice(1)] as Key,
       [-0.17, -0.12, low ? 0.95 : 1.3, 9.26, -0.05, 0.72, 0.68],
       [-0.07, -0.12, low ? 0.8 : 1.12, 9.0, 0.55, 0.12, 0.82],
       [0, 0, 0, 0, cut ? 0.93 : 0.97, -0.24, cut ? 0.26 : -0.05],
-      [0.08, cut ? 0.12 : -0.08, low ? 0.78 : 1.12, 8.5, cut ? 0.72 : 0.2, 0.06, -0.8],
-      [0.2, -0.3, low ? 1.0 : 1.35, 8.56, cut ? 0.05 : -0.8, 0.35, cut ? -0.93 : -0.45],
-      [0.42, -0.5, low ? 1.15 : 1.48, 8.8, -0.7, 0.45, 0.5],
+      [0.08, cut ? 0.12 : -0.08, (low ? 0.78 : 1.12) + high * 0.2, 8.5, cut ? 0.72 + short * 0.3 : 0.2, 0.06 + high, -0.8 + short * 0.6],
+      [0.2, -0.3 + short * 0.5, (low ? 1.0 : 1.35) + high * 0.4 - short * 0.4, 8.56, cut ? 0.05 + short * 1.3 : -0.8, 0.35 + high - short * 0.5, cut ? -0.93 + short * 0.9 : -0.45],
+      [0.42, -0.5 + short * 0.7, (low ? 1.15 : 1.48) + high * 0.3 - short * 0.6, 8.8, -0.7 + short * 2.4, 0.45 + high * 0.5 - short, 0.5 - short * 1.4],
     ];
   }
   const k = glance ? 0.3 : lerp(0.42, 1, w);
@@ -147,14 +155,14 @@ function strokeKeys(s: Swing, ball: T.Vector3, load: number): Key[] {
 }
 /** `t` is seconds from the ideal contact. Returned in right-handed space. */
 export function batting(rig: Rig, t: number, load: number, ball: T.Vector3, watch: T.Vector3, s: Swing, idle: number): { pose: Pose; bat: BatPose } {
-  const swinging = s.played, w = s.power, low = /weep/.test(s.family), cross = /Hook|Cut|weep/.test(s.family), back = /Hook|Cut|Glance/.test(s.family);
+  const swinging = s.played, w = s.power, low = LOW.test(s.family), cross = CROSS.test(s.family), back = /Hook|cut|Cut|Glance|Leave/.test(s.family);
   const tt = swinging ? t : Math.min(t, -0.2), keys = strokeKeys(s, ball, load);
-  const hit = keys.find((k) => k[0] === 0)!, down0 = vec(hit, 4).normalize(), aim = clamp(s.angle, -1.15, 1.15) * (cross ? 0 : 1);
-  const face0 = cross ? V(0, 0.05, -1).addScaledVector(down0, -V(0, 0.05, -1).dot(down0)).normalize() : V(0, 0, -1).addScaledVector(down0, down0.z).normalize();
+  const hit = keys.find((k) => k[0] === 0)!, down0 = vec(hit, 4).normalize(), aim = clamp(s.angle, -1.15, 1.15) * (cross || /Leave|Scoop|Defence/.test(s.family) ? 0 : 1);
+  const face0 = s.family === "Scoop" ? V(0, 0.9, -0.42).addScaledVector(down0, -V(0, 0.9, -0.42).dot(down0)).normalize() : cross ? V(0, 0.05, -1).addScaledVector(down0, -V(0, 0.05, -1).dot(down0)).normalize() : V(0, 0, -1).addScaledVector(down0, down0.z).normalize();
   const grip = ball.clone().addScaledVector(down0, -SWEET).addScaledVector(face0, -0.062);
-  [hit[1], hit[2], hit[3]] = [grip.x, grip.y, grip.z];
+  if (s.family !== "Leave") [hit[1], hit[2], hit[3]] = [grip.x, grip.y, grip.z];
   // Everything near contact travels with the ball's line and height.
-  for (const k of keys) if (k !== hit && k[0] > -0.15 && k[0] < 0.12) { const n = 1 - Math.abs(k[0]) / 0.15; k[1] += (grip.x + 0.02) * n; k[2] += clamp(grip.y - 0.95, -0.35, 0.4) * n * 0.7; }
+  for (const k of keys) if (s.family !== "Leave" && k !== hit && k[0] > -0.15 && k[0] < 0.12) { const n = 1 - Math.abs(k[0]) / 0.15; k[1] += (grip.x + 0.02) * n; k[2] += clamp(grip.y - 0.95, -0.35, 0.4) * n * 0.7; }
   const m = track(keys, tt), top = vec(m), down = vec(m, 3).normalize(), turnBy = new T.Quaternion().setFromAxisAngle(V(0, 1), -aim * smoothstep(tt, -0.03, 0.16));
   if (tt > -0.03) { top.sub(ball).applyQuaternion(turnBy).add(ball); down.applyQuaternion(turnBy); }
   const tap = t < load ? Math.max(0, Math.sin(idle * 5.2)) ** 6 * 0.05 : 0;
@@ -179,7 +187,7 @@ export function batting(rig: Rig, t: number, load: number, ball: T.Vector3, watc
     const neck = pelvis.clone().add(V(0, 0.095, -0.03).applyQuaternion(hip)).add(V(0, 0.36, 0.03).applyQuaternion(chest));
     return [-1, 1].map((x) => neck.clone().add(V(x * 0.2, -0.01, -0.03).applyQuaternion(chest)));
   };
-  const near = Math.exp(-((tt / 0.05) ** 2)), up = down.clone().negate(), holds = [0.05, 0.155];
+  const near = s.family === "Leave" ? 0 : Math.exp(-((tt / 0.05) ** 2)), up = down.clone().negate(), holds = [0.05, 0.155];
   for (let n = 0; n < 8; n++) {
     const sh = place();
     for (const i of [0, 1]) {

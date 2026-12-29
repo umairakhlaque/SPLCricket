@@ -1,13 +1,18 @@
 import type { ReactNode } from "react";
-export type Line = { name: string; runs: number; balls: number };
-export function ScoreBar(p: { code: string; colour: string; rival: string; runs: number; wickets: number; overs: string; striker: Line; partner: Line; bowler: { name: string; figures: string }; note: string; over: string[]; pace: number; free: boolean }) {
+import { confidenceState } from "../../games/spl-t20-cricket/src/tuning";
+export type Line = { name: string; runs: number; balls: number; confidence?: number };
+function Mind({ v }: { v?: number }) {
+  if (v === undefined) return null;
+  return <i className={"mind " + (v <= 20 ? "low" : v <= 60 ? "mid" : "high")} role="img" aria-label={"Confidence " + Math.round(v) + ", " + confidenceState(v)} title={"Confidence " + Math.round(v) + " · " + confidenceState(v)}><u style={{ width: v + "%" }} /></i>;
+}
+export function ScoreBar(p: { code: string; colour: string; rival: string; runs: number; wickets: number; overs: string; striker: Line; partner: Line; bowler: { name: string; figures: string }; note: string; over: string[]; free: boolean }) {
   return (
     <div className="bar" role="region" aria-label="Score" style={{ "--team": p.colour } as React.CSSProperties}>
       <div className="bar-team"><b>{p.code}</b><small>v {p.rival}</small></div>
       <div className="bar-score"><b>{p.runs}<i>/</i>{p.wickets}</b><small>{p.overs}</small></div>
       <div className="bar-bat">
-        <div className="on"><span>{p.striker.name}</span><b>{p.striker.runs}</b><small>{p.striker.balls}</small></div>
-        <div><span>{p.partner.name}</span><b>{p.partner.runs}</b><small>{p.partner.balls}</small></div>
+        <div className="on"><span>{p.striker.name}</span><b>{p.striker.runs}</b><small>{p.striker.balls}</small><Mind v={p.striker.confidence} /></div>
+        <div><span>{p.partner.name}</span><b>{p.partner.runs}</b><small>{p.partner.balls}</small><Mind v={p.partner.confidence} /></div>
       </div>
       <div className="bar-bowl">
         <div><span>{p.bowler.name}</span><b>{p.bowler.figures}</b></div>
@@ -15,7 +20,7 @@ export function ScoreBar(p: { code: string; colour: string; rival: string; runs:
           {Array.from({ length: Math.max(6, p.over.length) }, (_, i) => <em key={i} className={p.over[i] === "W" ? "w" : p.over[i] === "4" || p.over[i] === "6" ? "b" : ""}>{p.over[i] ?? ""}</em>)}
         </div>
       </div>
-      <div className="bar-note">{p.free ? <strong>FREE HIT</strong> : p.note}<small>{p.pace ? p.pace + " km/h" : ""}</small></div>
+      <div className="bar-note">{p.free ? <strong>FREE HIT</strong> : p.note}</div>
     </div>
   );
 }

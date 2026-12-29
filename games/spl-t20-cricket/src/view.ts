@@ -10,7 +10,7 @@ import { ground, lampShadows, type Mood } from "./stadium";
 import { Rig, V, turn, mirror, look, type Pose } from "./rig";
 import { gait, stand, blend, handsTo, batting, bowling, salute, carry, signal, type BatPose } from "./motion";
 import { makeBat, makeBall, makeWicket, makeTrail, makeBursts } from "./props";
-import { shotFamily, release, arrival, bounceTime, flight, stations, formation, resolve, random, type Delivery, type Shot } from "./physics/match";
+import { shotFamily, predict, timeAt, release, arrival, bounceTime, flight, stations, formation, resolve, random, type Delivery, type Shot } from "./physics/match";
 const { clamp, lerp, smoothstep } = T.MathUtils;
 export const cameras = ["Batting Pro", "Helmet", "Bowler", "Spidercam", "Stump", "Ultra-Low Pitch", "Split End Review", "Batting Broadcast", "Ball Follow"];
 export const qualities = ["Low", "Medium", "High"];
@@ -70,8 +70,8 @@ export function view(canvas: HTMLCanvasElement, assets: Assets, cast: Cast) {
   const flat = (o: T.Mesh, order: number) => { o.rotation.x = -Math.PI / 2; o.renderOrder = order; scene.add(o); return o; };
   const basic = (o: T.MeshBasicMaterialParameters) => new T.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, side: T.DoubleSide, ...o });
   const ballShade = flat(new T.Mesh(new T.CircleGeometry(0.07, 20), basic({ color: 0x000000, opacity: 0.5 })), 3);
-  const marker = flat(new T.Mesh(new T.RingGeometry(0.17, 0.215, 48), basic({ color: 0xffd23c, opacity: 0.95 })), 4) as T.Mesh<T.RingGeometry, T.MeshBasicMaterial>;
-  const centre = flat(new T.Mesh(new T.CircleGeometry(0.17, 40), basic({ color: 0xffd23c, opacity: 0.2 })), 4) as T.Mesh<T.CircleGeometry, T.MeshBasicMaterial>;
+  const marker = flat(new T.Mesh(new T.RingGeometry(0.165, 0.225, 48), basic({ color: 0xffd23c, opacity: 0.95 })), 4) as T.Mesh<T.RingGeometry, T.MeshBasicMaterial>;
+  const centre = flat(new T.Mesh(new T.CircleGeometry(0.17, 40), basic({ color: 0xffd23c, opacity: 0.32 })), 4) as T.Mesh<T.CircleGeometry, T.MeshBasicMaterial>;
   const guide = document.createElement("canvas");
   guide.width = 256; guide.height = 1024;
   const ink = guide.getContext("2d")!, beam = ink.createLinearGradient(0, 150, 0, 1000);
@@ -96,10 +96,17 @@ export function view(canvas: HTMLCanvasElement, assets: Assets, cast: Cast) {
   const mood: Mood = { cheer: 0, time: 0, tension: 0 }, dummy = new T.Object3D(), begun = performance.now();
   let size = "", active = -1;
 
+  // The outcome is needed a moment early to shape the swing. Work it out once per change, not once per frame.
+  let seenKey = "", seen: Event | null = null;
+  function foresee(d: Delivery, s: Shot) {
+    const key = [d.seed, d.line, d.length, d.power, d.foot, d.eye, s.kind, s.angle, s.timing, s.loft].join();
+    if (key !== seenKey) { seenKey = key; seen = resolve(d, s); }
+    return seen!;
+  }
   function draw(d: Delivery, time: number, event: Event | null, index: number, quality: number, debug = false, aim?: number, phase = "", play: Shot | null = null, clock = (performance.now() - begun) / 1000) {
     const at = arrival(d), delta = Math.abs(time - at) < 1e-9 ? 0 : time - at, contact = flight(d, at), side = d.leftArm ? -1 : 1, hand = d.left ? -1 : 1;
     const walk = phase === "WALK_OUT", over = phase === "MATCH_END", review = phase === "APPEAL_AND_DRS" && index === 6, replay = phase === "REPLAY_AND_TELEMETRY";
-    const known = event ?? (play && time > release ? resolve(d, play) : null), end = event ? (d.pickup ?? event.end) : 0;
+    const known = event ?? (play && time > release ? foresee(d, play) : null), end = event ? (d.pickup ?? event.end) : 0;
     batter = recast(batter, d.name ?? "SPL", d.number ?? 1, true);
     partner = recast(partner, d.partnerName ?? "SPL", d.partnerNumber ?? 2, true);
     bowler = recast(bowler, d.bowlerName ?? "SPL", d.bowlerNumber ?? 9, false);
@@ -109,8 +116,8 @@ export function view(canvas: HTMLCanvasElement, assets: Assets, cast: Cast) {
     const throwDelay = 0.42, thrown = !!event && d.pickup !== undefined && delta > d.pickup, keeperZ = d.spin ? 11.3 : 14.4;
     const through = (t: number) => {
       // Past the bat the ball keeps its line to the keeper, or into the stumps.
-      const v = 17.6 / (at - release), hitStumps = known?.result === "Bowled" || (known && known.missed && Math.abs(flight(d, at + 1.46 / v).x) < 0.15 && flight(d, at + 1.46 / v).y < 0.75 && known.bailFrame), limit = (keeperZ - 0.42 - 8.6) / v;
-      if (hitStumps && t > 1.46 / v) { const q = flight(d, at + 1.46 / v), s = t - 1.46 / v; return V(q.x + s * 1.1 * Math.exp(-s), Math.max(0.036, q.y * Math.max(0, 1 - s * 1.5) + 0.3 * Math.abs(Math.sin(s * 5)) * Math.exp(-s * 3)), 10.12 + 2.4 * (1 - Math.exp(-s * 1.8))); }
+      const post = timeAt(d, 10.06) - at, hitStumps = known?.result === "Bowled" || (known && known.missed && Math.abs(flight(d, at + post).x) < 0.15 && flight(d, at + post).y < 0.75 && known.bailFrame), limit = timeAt(d, keeperZ - 0.42) - at;
+      if (hitStumps && t > post) { const q = flight(d, at + post), s = t - post; return V(q.x + s * 1.1 * Math.exp(-s), Math.max(0.036, q.y * Math.max(0, 1 - s * 1.5) + 0.3 * Math.abs(Math.sin(s * 5)) * Math.exp(-s * 3)), 10.12 + 2.4 * (1 - Math.exp(-s * 1.8))); }
       const p = flight(d, at + Math.min(t, limit));
       return V(p.x, Math.max(0.036, p.y), p.z);
     };
@@ -140,15 +147,15 @@ export function view(canvas: HTMLCanvasElement, assets: Assets, cast: Cast) {
     if (d.leftArm) held0.x *= -1;
     if (time < release) { p = V(-held0.x, held0.y, -held0.z + crease.z); }
     // ---- batter
-    const lofted = !!play && (play.loft || play.kind === "D" || play.kind === "K"), power = !play ? 0.5 : { D: 1, K: 1, S: 0.72, J: 0.66, A: 0.42 }[play.kind] ?? 0.6;
-    const family = known && !known.missed && !known.edge ? known.family : shotFamily(d, play?.angle ?? aim ?? 0), load = release - at + (d.spin ? 0.05 : 0) - 0.06;
+    const lofted = !!play && (play.loft || play.kind === "D" || play.kind === "K"), power = !play ? 0.5 : ({ D: 1, K: 1, S: 0.72, J: 0.66, A: 0.42, B: 0.12, X: 0.1 } as Record<string, number>)[play.kind] ?? 0.6;
+    const family = known && !known.missed && !known.edge ? known.family : shotFamily(d, play?.angle ?? aim ?? 0, play?.kind, play?.loft), load = release - at + (d.spin ? 0.05 : 0) - 0.06;
     const flip = (a: T.Vector3) => (hand < 0 ? V(-a.x, a.y, a.z) : a.clone()), meet = flip(V(contact.x, contact.y, contact.z)), bt = time - at;
     if (known?.missed) meet.x += meet.x > 0 ? -0.13 : 0.13;
     meet.x = clamp(meet.x, -0.55, 0.85);
     meet.y = clamp(meet.y, 0.12, 1.6);
     const early = play?.timing ?? 0, slip = known && known.missed ? early : early * (1 - smoothstep(bt, -0.14, -0.03));
     const angle = known && !known.missed && !known.edge ? known.direction : (play?.angle ?? 0), power2 = /Glance/.test(family) ? 0.3 : power;
-    const stroke = batting(batter, bt - slip, Math.max(load, -0.62), meet, flip(watch), { family, power: power2, angle: angle * hand, played: !!play, lofted }, clock);
+    const stroke = batting(batter, bt - slip, Math.max(load, -0.62), meet, flip(watch), { family, power: power2, angle: angle * hand, played: !!play && (known?.played !== false || play.kind === "X"), lofted }, clock);
     let bp = hand < 0 ? mirror(stroke.pose) : stroke.pose, bb: BatPose = hand < 0 ? { top: flip(stroke.bat.top), down: flip(stroke.bat.down), face: flip(stroke.bat.face) } : stroke.bat, partnerPose: Pose, partnerBat: BatPose;
     const big = !!event && (event.result === "Six" || event.result === "Four"), done = event ? delta - event.end : -1, party = big && done > -0.35;
     const seconds = 3.2 - (d.bat?.runningSpeed ?? 75) * 0.012, running = !!event && !event.missed && ((d.runner?.length ?? 0) > 0 || (d.runsCalled ?? 0) > 0) && delta > 0;
@@ -240,19 +247,19 @@ export function view(canvas: HTMLCanvasElement, assets: Assets, cast: Cast) {
     ballShade.position.set(p.x, 0.016, p.z);
     ballShade.scale.setScalar(clamp(camera.position.distanceTo(p) * 0.03, 1, 3) * (1 + p.y * 0.12));
     (ballShade.material as T.MeshBasicMaterial).opacity = 0.55 / (1 + p.y * 1.4);
-    const v0 = 17.6 / (at - release), stumpHit = event?.result === "Bowled" ? delta - 1.46 / v0 : event?.result === "Run out" && event.bailFrame != null ? time - event.bailFrame / 240 : -1;
-    wickets[0].set(stumpHit, event?.result === "Bowled" ? 1 : 0.4, event ? through(1.46 / v0).x : 0);
+    const post0 = timeAt(d, 10.06) - at, stumpHit = event?.result === "Bowled" ? delta - (event.missed ? post0 : event.end) : event?.result === "Run out" && event.bailFrame != null ? time - event.bailFrame / 240 : -1;
+    wickets[0].set(stumpHit, event?.result === "Bowled" ? 1 : 0.4, event ? (event.missed ? through(post0) : path(event.end)).x : 0);
     wickets[1].set(-1, 0, 0);
     // ---- guides
     const aiming = aim !== undefined;
     arrow.visible = aiming && !replay;
     if (aiming) { const back = Math.max(0, -Math.cos(aim)), l = 4.4 - 2.5 * back; arrow.scale.set(1 - 0.3 * back, l / 4.4, 1); arrow.position.set((Math.sin(aim) * l) / 2, 0.03, 8.35 - (Math.cos(aim) * l) / 2); arrow.rotation.z = -aim; arrow.material.opacity = 0.85 * (1 - 0.7 * smoothstep(time, release - 0.24, release + 0.12)); }
-    const mark = V(d.plan === "Manual" ? d.line : flight(d, bounceTime(d)).x, 0.024, Math.min(8.6, d.length)), full = d.length > 8.6;
-    marker.visible = centre.visible = !replay && !walk && time < bounceTime(d) + 0.05 && (time === 0 ? !aiming : time >= 0.42);
-    marker.position.copy(mark); centre.position.copy(mark);
-    const far = index === 2 ? 2 : 1.15, pulse = 1 + 0.08 * Math.sin(clock * 9);
-    marker.scale.setScalar(far * pulse); centre.scale.setScalar(far * pulse);
-    for (const m of [marker, centre]) m.material.color.set(full ? 0xff7a3c : 0xffd23c);
+    // The marker is fixed when the bowler commits. Execution error moves the ball, never the marker.
+    const spot = d.mark ?? predict(d), full = spot.full, aimed = d.mark ? !!d.revealed : time === 0 ? !aiming : time >= 0.42;
+    marker.visible = centre.visible = aimed && !replay && !walk && !event && time < bounceTime(d) + 0.05;
+    // Full toss: an upright hoop where the ball will arrive.
+    const far = index === 2 ? 2 : 1.25;
+    for (const m of [marker, centre]) { m.position.set(spot.x, full ? Math.max(0.24, spot.y) : 0.024, full ? 8.45 : spot.z); m.rotation.x = full ? 0 : -Math.PI / 2; m.scale.setScalar(far); m.material.color.set(full ? 0xff7a3c : 0xffd23c); }
     track.visible = review;
     if (review) { for (let i = 0; i < 110; i++) { const q = flight(d, release + ((at - release) * 1.083 * i) / 109); dummy.position.set(q.x, q.y, q.z); dummy.updateMatrix(); track.setMatrixAt(i, dummy.matrix); } track.instanceMatrix.needsUpdate = true; }
     bursts.start();
