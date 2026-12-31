@@ -43,11 +43,11 @@ export function makeBall() {
 }
 /** LED stumps and bails that really scatter. */
 export function makeWicket(z: number) {
-  const g = new T.Group(), wood = new T.MeshStandardMaterial({ color: 0xff7a2a, roughness: 0.35 }), cap = new T.MeshStandardMaterial({ color: 0x20242c, roughness: 0.4 }), led = new T.MeshStandardMaterial({ color: 0xd8dde2, roughness: 0.3, emissive: 0xff2010, emissiveIntensity: 0 });
+  const g = new T.Group(), wood = new T.MeshStandardMaterial({ color: 0x14264a, roughness: 0.32 }), cap = new T.MeshStandardMaterial({ color: 0xd8a24a, roughness: 0.3, metalness: 0.45, emissive: 0x3a2408 }), led = new T.MeshStandardMaterial({ color: 0xe2ab52, roughness: 0.3, metalness: 0.35, emissive: 0xff2010, emissiveIntensity: 0 });
   g.position.z = z;
   const stumps = [-0.09, 0, 0.09].map((x) => {
-    const s = new T.Group(), post = new T.Mesh(new T.CylinderGeometry(0.0185, 0.0185, 0.6, 16), wood), top = new T.Mesh(new T.CylinderGeometry(0.0185, 0.0185, 0.1, 16), led), foot = new T.Mesh(new T.CylinderGeometry(0.0188, 0.0188, 0.05, 16), cap);
-    post.position.y = 0.3; top.position.y = 0.655; foot.position.y = 0.45; s.add(post, top, foot); s.position.x = x; g.add(s); return s;
+    const s = new T.Group(), post = new T.Mesh(new T.CylinderGeometry(0.0185, 0.0185, 0.6, 16), wood), top = new T.Mesh(new T.CylinderGeometry(0.0185, 0.0185, 0.1, 16), led), foot = new T.Mesh(new T.CylinderGeometry(0.0189, 0.0189, 0.045, 16), cap);
+    post.position.y = 0.3; top.position.y = 0.655; foot.position.y = 0.52; const low = foot.clone(); low.position.y = 0.3; s.add(post, top, foot, low); s.position.x = x; g.add(s); return s;
   });
   const bail = new T.LatheGeometry([[0.001, -0.055], [0.006, -0.053], [0.0065, -0.034], [0.0095, -0.03], [0.0095, 0.03], [0.0065, 0.034], [0.006, 0.053], [0.001, 0.055]].map(([a, b]) => new T.Vector2(a, b)), 12);
   const bails = [-0.045, 0.045].map((x) => { const b = new T.Mesh(bail, led); b.position.set(x, 0.712, 0); b.rotation.z = Math.PI / 2; g.add(b); return b; });

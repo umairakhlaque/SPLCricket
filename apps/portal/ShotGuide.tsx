@@ -1,3 +1,4 @@
+import type {PointerEvent} from "react"
 import {timingCue} from "../../games/spl-t20-cricket/src/controls"
 export function ShotClock({offset,assist,result}:{offset:number|null;assist:boolean;result:string}){
 const cue=timingCue(offset??0)
@@ -9,8 +10,10 @@ return <div role="region" className="shotclock" aria-label="Shot timing">
 {feedback&&<div className="outcome9" role="status"><span>{result}</span><b>{offset===null?"—":(cue.ms>0?"+":"")+cue.ms+" ms"}</b></div>}
 </div>
 }
-export function Compass({angle}:{angle:number}){
-return <svg className="wheel" viewBox="0 0 120 120" role="img" aria-label={"Shot direction "+Math.round(angle*180/Math.PI)+" degrees"}>
+export function Compass({angle,onAim}:{angle:number;onAim?:(angle:number)=>void}){
+// Drag anywhere on the dial to aim. Up is straight back past the bowler.
+const drag=(e:PointerEvent<SVGSVGElement>)=>{if(!onAim||(e.type==="pointermove"&&!e.buttons))return;const b=e.currentTarget.getBoundingClientRect(),x=e.clientX-b.left-b.width/2,y=e.clientY-b.top-b.height/2;if(Math.hypot(x,y)<b.width*.08)return;if(e.type==="pointerdown")try{e.currentTarget.setPointerCapture(e.pointerId)}catch{}onAim(Math.atan2(x,-y))}
+return <svg className="wheel" onPointerDown={drag} onPointerMove={drag} viewBox="0 0 120 120" role="img" aria-label={"Shot direction "+Math.round(angle*180/Math.PI)+" degrees"}>
 <defs><radialGradient id="dial9"><stop stopColor="#12506a"/><stop offset="1" stopColor="#08192f"/></radialGradient>
 <linearGradient id="beam9" x2="0" y2="1"><stop stopColor="#4dffd5" stopOpacity=".58"/><stop offset="1" stopColor="#40ffcb" stopOpacity="0"/></linearGradient></defs>
 <circle cx="60" cy="60" r="59" fill="url(#dial9)" stroke="#6590ad"/>

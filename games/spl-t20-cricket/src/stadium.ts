@@ -10,12 +10,14 @@ float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i)
 float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*n2(p);p=p*2.03+7.1;a*=.5;}return s;}
 vec3 sky(vec3 d,float night){
   float h=max(d.y,0.);float sun=max(dot(normalize(vec3(d.x,0.,d.z)),normalize(vec3(.42,0.,-1.))),0.);
-  vec3 dusk=mix(mix(vec3(.20,.13,.17),vec3(.92,.36,.17),pow(sun,3.)),vec3(.030,.055,.13),smoothstep(0.,.42,h));
-  dusk=mix(dusk,vec3(.006,.013,.040),smoothstep(.25,.95,h));
-  vec3 day=mix(vec3(.72,.82,.90),vec3(.10,.29,.66),smoothstep(0.,.75,h));
-  vec2 uv=d.xz/(h+.16)*1.15;float c=smoothstep(.46,.82,fbm(uv+vec2(3.,1.)));float edge=fbm(uv*2.3+9.);
-  vec3 lit=mix(vec3(.05,.06,.11),vec3(1.4,.44,.20),pow(sun,2.)*smoothstep(.6,.0,h))*(.45+.8*edge);
-  dusk=mix(dusk,lit,c*.72*smoothstep(.02,.12,h));day=mix(day,vec3(1.,.985,.96)*(.72+.42*edge),c*.8);
+  float west=pow(sun,2.)+.55*pow(max(dot(normalize(vec3(d.x,0.,d.z)),normalize(vec3(-.62,0.,1.))),0.),2.);west=clamp(west,0.,1.);
+  vec3 dusk=mix(mix(vec3(.20,.17,.30),vec3(1.02,.40,.26),west),mix(vec3(.10,.13,.30),vec3(.36,.19,.36),west),smoothstep(0.,.13,h));
+  dusk=mix(dusk,vec3(.026,.066,.185),smoothstep(.07,.30,h));dusk=mix(dusk,vec3(.010,.022,.075),smoothstep(.35,.95,h));
+  vec3 day=mix(vec3(.66,.80,.93),vec3(.085,.27,.66),smoothstep(0.,.62,h));
+  vec2 uv=d.xz/(h+.16)*1.15;float body=fbm(uv+vec2(3.,1.)),edge=fbm(uv*2.3+9.);float c=smoothstep(.44,.72,body+.12*(edge-.5));
+  float rim=smoothstep(.42,.56,body)*(1.-smoothstep(.56,.76,body));
+  vec3 lit=mix(vec3(.045,.055,.12),vec3(.16,.09,.17),west)*(.6+.7*edge)+rim*mix(vec3(.05,.06,.14),vec3(1.25,.42,.36),west)*smoothstep(.62,.03,h)*(.5+.8*edge);
+  dusk=mix(dusk,lit,c*.86*smoothstep(.0,.06,h));day=mix(day,vec3(1.,.99,.97)*(.70+.46*edge),c*.86*smoothstep(0.,.10,h));
   return mix(day,dusk,night);
 }`;
 const v3 = (x = 0, y = 0, z = 0) => new T.Vector3(x, y, z);
@@ -37,8 +39,9 @@ function box(w: number, h: number, d: number, x: number, y: number, z: number, r
 }
 /** Bearing 0 is behind the bowler (-Z), positive clockwise from above toward +X. */
 const at = (bearing: number, r: number, y = 0) => v3(Math.sin(bearing) * r, y, -Math.cos(bearing) * r);
-const PAVILION = [-0.86, -0.27], SCREENS = [0.62, -2.35];
-const inPavilion = (b: number) => b > PAVILION[0] && b < PAVILION[1];
+const GAP = 0.37, SCREENS = [{ b: 0.315, r: 87, y: 14.6, k: 0.72 }, { b: -2.83, r: 87, y: 14.6, k: 0.72 }];
+/** The upper tier opens at both ends for the pavilions, the sky and the town. */
+const inPavilion = (b: number) => Math.min(Math.abs(b), Math.abs(Math.abs(b) - Math.PI)) < GAP;
 const sight = (b: number) => Math.min(Math.abs(b), Math.abs(Math.abs(b) - Math.PI)) < 0.105;
 const LOWER = { r: 73.5, y: 1.5, rows: 15, tread: 0.86, rise: 0.4 }, UPPER = { r: 85, y: 10.4, rows: 15, tread: 0.86, rise: 0.56 };
 
@@ -49,7 +52,7 @@ export function ground(scene: T.Scene, renderer: T.WebGLRenderer, assets: Assets
   const skyMat = keep(new T.ShaderMaterial({
     side: T.BackSide, depthWrite: false, uniforms: u, toneMapped: true,
     vertexShader: "varying vec3 d;void main(){d=position;vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position,1.);gl_Position=p.xyww;}",
-    fragmentShader: `varying vec3 d;uniform float night;${SKY}void main(){gl_FragColor=vec4(sky(normalize(d),night)*mix(1.,.62,night),1.);
+    fragmentShader: `varying vec3 d;uniform float night;${SKY}void main(){gl_FragColor=vec4(sky(normalize(d),night)*mix(1.,.80,night),1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,
@@ -63,10 +66,10 @@ export function ground(scene: T.Scene, renderer: T.WebGLRenderer, assets: Assets
     fragmentShader: `varying vec3 d;uniform float night;${SKY}void main(){vec3 n=normalize(d);vec3 c=n.y>0.?sky(n,night):mix(vec3(.05,.09,.03),vec3(.012,.026,.010),night);float band=smoothstep(.0,.04,n.y)*smoothstep(.30,.20,n.y);c=mix(c,mix(vec3(.20,.21,.24),vec3(.07,.075,.10),night),band*.8);gl_FragColor=vec4(c,1.);}`,
   }));
   probe.add(probeSky);
-  const towers = [0.42, 1.25, 2.1, -2.72, -1.9, -1.08].map((b) => at(b, 104, 0));
+  const towers = [0.33, 1.5, 2.81, -2.81, -1.5, -0.33].map((b) => at(b, 101, 0));
   if (night) for (const t of towers) {
     const lamp = new T.Mesh(new T.PlaneGeometry(9, 6), new T.MeshBasicMaterial({ color: new T.Color(26, 27, 30), side: T.DoubleSide }));
-    lamp.position.copy(t).setY(46).multiplyScalar(0.5);
+    lamp.position.copy(t).setY(40).multiplyScalar(0.5);
     lamp.lookAt(0, 0, 0);
     probe.add(lamp);
   }
@@ -126,7 +129,7 @@ float sq=smoothstep(11.9,11.3,abs(p.y))*smoothstep(16.9,16.5,abs(p.x));float id=
 vec3 strip=mix(g*vec3(1.35,1.18,1.0),vec3(.30,.27,.13)*(.75+.5*a.g/.36*.5),.12+.42*gh(vec2(id,3.))*step(.5,abs(id)));
 g=mix(g,strip*(.86+.14*line),sq*.85);
 float ends=smoothstep(3.6,1.2,length(vec2(p.x*.8,abs(p.y)-12.6)));g=mix(g,g*vec3(1.3,1.02,.75),ends*.45*(.5+gn(p*2.)));
-g*=.9+.2*gn(p*7.)*(1.-far*.5);diffuseColor.rgb*=g*1.1;`)
+g*=.9+.2*gn(p*7.)*(1.-far*.5);g=mix(vec3(dot(g,vec3(.3,.6,.1))),g,.86)*vec3(1.06,1.,.98);diffuseColor.rgb*=g*1.14;`)
       .replace("#include <normal_fragment_maps>", `
 vec3 n1=texture2D(normalMap,wp.xz*.62).xyz*2.-1.;float fade=1.-smoothstep(5.,30.,length(vViewPosition));
 normal=normalize((viewMatrix*vec4(normalize(vec3(n1.x*.8*fade,1.,-n1.y*.8*fade)),0.)).xyz);`)
@@ -162,8 +165,9 @@ normal=normalize((viewMatrix*vec4(normalize(vec3(n1.x*.8*fade,1.,-n1.y*.8*fade))
   blades.receiveShadow = true;
   scene.add(blades);
   // ---- pitch, creases, rope, circle
-  const tone = { Hard: 0xfff4e4, Green: 0xc3dcae, Dry: 0xffeccb, Damp: 0xb39a86 }[pitch] ?? 0xffffff;
-  const strip = new T.Mesh(keep(new T.PlaneGeometry(3.05, 22.56)), keep(new T.MeshStandardMaterial({ map: assets.pitch, normalMap: assets.pitchNormal, normalScale: new T.Vector2(0.8, 0.8), color: tone, transparent: true, roughness: pitch === "Damp" ? 0.62 : 0.88, envMapIntensity: 0.6, polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false })));
+  const tone = { Hard: 0xfffaf0, Green: 0xc3dcae, Dry: 0xffeccb, Damp: 0xb39a86 }[pitch] ?? 0xffffff;
+  const soil = new T.Color(tone).multiplyScalar(pitch === "Damp" ? 1 : 1.16);
+  const strip = new T.Mesh(keep(new T.PlaneGeometry(3.05, 22.56)), keep(new T.MeshStandardMaterial({ map: assets.pitch, normalMap: assets.pitchNormal, normalScale: new T.Vector2(0.8, 0.8), color: soil, transparent: true, roughness: pitch === "Damp" ? 0.62 : 0.88, envMapIntensity: 0.6, polygonOffset: true, polygonOffsetFactor: -2, depthWrite: false })));
   strip.rotation.x = -Math.PI / 2;
   strip.position.y = 0.006;
   strip.receiveShadow = true;
@@ -243,36 +247,66 @@ normal=normalize((viewMatrix*vec4(normalize(vec3(n1.x*.8*fade,1.,-n1.y*.8*fade))
     const roof = new T.BoxGeometry(10.9, 0.16, 24); roof.rotateX(0.075); roof.rotateY(-a - 0.052); const e = at(a + 0.052, 90, 25.2); roof.translate(e.x, e.y, e.z); roofs.push(roof);
   }
   const steel = keep(new T.MeshStandardMaterial({ color: night ? 0xaab4c4 : 0xe3e7ea, roughness: 0.5, metalness: 0.2 }));
-  scene.add(new T.Mesh(keep(mergeGeometries(build)), steel), new T.Mesh(keep(mergeGeometries(roofs)), keep(new T.MeshStandardMaterial({ color: night ? 0x8b95a8 : 0xf0f2f2, roughness: 0.6, side: T.DoubleSide }))));
+  scene.add(new T.Mesh(keep(mergeGeometries(build)), steel), new T.Mesh(keep(mergeGeometries(roofs)), keep(new T.MeshStandardMaterial({ color: night ? 0xa9b2c2 : 0xf4f5f3, emissive: night ? 0x232c3d : 0x55565a, roughness: 0.6, side: T.DoubleSide }))));
   const lampGeo: T.BufferGeometry[] = [];
-  for (let i = 0; i < 60; i++) { const a = (i / 60) * 2 * Math.PI - Math.PI; if (inPavilion(a)) continue; const p = at(a, 79.2, 24.1); lampGeo.push(box(5.4, 0.14, 0.3, p.x, p.y, p.z, -a)); }
-  scene.add(new T.Mesh(keep(mergeGeometries(lampGeo)), keep(new T.MeshBasicMaterial({ color: night ? new T.Color(2.6, 2.5, 2.2) : new T.Color(0.9, 0.9, 0.9) }))));
-  // ---- brick pavilion with a clock gable
-  const brick = keep(canvas(1024, 512, (g) => {
-    g.fillStyle = "#7c3d2a"; g.fillRect(0, 0, 1024, 512);
-    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) { const k = random(x * 7 + y * 131); g.fillStyle = `rgb(${105 + k * 50},${50 + k * 24},${34 + k * 18})`; g.fillRect(x * 16 + (y % 2) * 8, y * 8, 14.5, 6.6); }
-    for (let f = 0; f < 3; f++) { g.fillStyle = "#e2d6bd"; g.fillRect(0, f * 170, 1024, 13); for (let i = 0; i < 8; i++) { const x = i * 128 + 30, y = f * 170 + 38, lit = random(i + f * 9) > 0.2; g.fillStyle = "#e9dfc8"; g.fillRect(x - 8, y - 8, 84, 116); g.fillStyle = lit ? "#ffcf87" : "#2a3646"; g.fillRect(x, y, 68, 100); g.fillStyle = "#e9dfc8"; g.fillRect(x + 32, y, 4, 100); g.fillRect(x, y + 38, 68, 4); } }
+  for (let i = 0; i < 60; i++) { const a = (i / 60) * 2 * Math.PI - Math.PI; if (inPavilion(a)) continue; const p = at(a, 78.6, 24.1); lampGeo.push(box(7.6, 0.2, 0.34, p.x, p.y, p.z, -a)); }
+  scene.add(new T.Mesh(keep(mergeGeometries(lampGeo)), keep(new T.MeshBasicMaterial({ color: night ? new T.Color(4.6, 4.7, 4.8) : new T.Color(0.9, 0.9, 0.9) }))));
+  // ---- glazed pavilions at each end, with the town behind
+  const room = (seed: number) => keep(canvas(1024, 96, (g) => {
+    g.fillStyle = "#0a1420"; g.fillRect(0, 0, 1024, 96);
+    for (let i = 0; i < 20; i++) { const x = i * 51.2, on = random(i + seed) > 0.16, f = g.createLinearGradient(0, 0, 0, 96); f.addColorStop(0, on ? "#ffe2b4" : "#33475c"); f.addColorStop(0.35, on ? "#c98f55" : "#2b3a4a"); f.addColorStop(1, on ? "#7a5130" : "#1a2734"); g.fillStyle = f; g.fillRect(x + 1.5, 2, 48, 94); if (on) { g.fillStyle = "#fff6e0"; g.fillRect(x + 8, 5, 12, 2); g.fillRect(x + 30, 5, 12, 2); } }
+    for (let i = 0; i < 120; i++) { const x = random(i * 3 + seed) * 1024, h = 26 + random(i + seed) * 16; g.fillStyle = `rgba(${12 + random(i) * 40},${14 + random(i + 1) * 22},${24 + random(i + 2) * 26},.92)`; g.fillRect(x, 96 - h, 8, h); g.beginPath(); g.arc(x + 4, 93 - h, 3.8, 0, 7); g.fill(); }
+    g.fillStyle = "rgba(150,190,220,.10)"; g.beginPath(); g.moveTo(0, 0); for (let i = 0; i < 7; i++) { g.rect(i * 150 + 20, 0, 34, 96); } g.fill();
   }));
-  brick.wrapS = brick.wrapT = T.RepeatWrapping;
-  brick.repeat.set(1.6, 1.25);
-  const mid = (PAVILION[0] + PAVILION[1]) / 2, pav = new T.Group(), c0 = at(mid, 96);
-  pav.position.copy(c0);
-  pav.rotation.y = -mid;
-  const brickMat = keep(new T.MeshStandardMaterial({ map: brick, emissiveMap: brick, emissive: night ? 0x4a3826 : 0x000000, roughness: 0.85 })), slate = keep(new T.MeshStandardMaterial({ color: 0x39404c, roughness: 0.7 })), cream = keep(new T.MeshStandardMaterial({ color: 0xe6dcc6, roughness: 0.7 }));
-  const block = (w: number, h: number, d: number, x: number, y: number, z: number, m: T.Material) => { const o = new T.Mesh(keep(new T.BoxGeometry(w, h, d)), m); o.position.set(x, y, z); pav.add(o); return o; };
-  block(48, 17, 12, 0, 14, 0, brickMat); block(12, 23, 14, -24, 17, 0, brickMat); block(12, 23, 14, 24, 17, 0, brickMat); block(13, 20, 13.4, 0, 16.5, 0.4, brickMat);
-  const prism = (w: number, h: number, d: number, x: number, y: number, z: number, m: T.Material) => { const s = new T.Shape([new T.Vector2(-w / 2, 0), new T.Vector2(w / 2, 0), new T.Vector2(0, h)]), o = new T.Mesh(keep(new T.ExtrudeGeometry(s, { depth: d, bevelEnabled: false })), m); o.position.set(x, y, z - d / 2); pav.add(o); };
-  prism(14.5, 6, 14, 0, 26.5, 0.4, cream);
-  for (const x of [-24, 24]) { const cone = new T.Mesh(keep(new T.ConeGeometry(10, 9, 4)), slate); cone.position.set(x, 33, 0); cone.rotation.y = Math.PI / 4; pav.add(cone); }
-  const hip = new T.Mesh(keep(new T.CylinderGeometry(0.1, 9, 5, 4)), slate); hip.scale.x = 3.6; hip.rotation.y = 0; hip.position.set(0, 25, -1); pav.add(hip);
-  for (const y of [9.4]) { block(50, 0.35, 5, 0, y, 8, cream); for (let i = 0; i < 9; i++) block(0.2, 4.4, 0.2, -24 + i * 6, y + 2.1, 10.2, cream); block(50, 0.12, 0.12, 0, y + 1.1, 10.3, cream); }
-  const clock = new T.Mesh(keep(new T.CircleGeometry(1.7, 32)), glow(keep(canvas(128, 128, (g) => { g.fillStyle = "#fff6df"; g.beginPath(); g.arc(64, 64, 62, 0, 7); g.fill(); g.strokeStyle = "#17202e"; g.lineWidth = 5; for (let i = 0; i < 12; i++) { g.save(); g.translate(64, 64); g.rotate((i * Math.PI) / 6); g.beginPath(); g.moveTo(0, -56); g.lineTo(0, -46); g.stroke(); g.restore(); } g.beginPath(); g.moveTo(64, 64); g.lineTo(64, 22); g.moveTo(64, 64); g.lineTo(92, 78); g.stroke(); })), night ? 1.3 : 0.9)); clock.position.set(0, 28.9, 7.6); pav.add(clock);
-  scene.add(pav);
+  const frame = keep(new T.MeshStandardMaterial({ color: night ? 0xc3ccd8 : 0xf1f3f4, roughness: 0.42, metalness: 0.25 })), dark = keep(new T.MeshStandardMaterial({ color: 0x1a222d, roughness: 0.6 })), rail = keep(new T.MeshStandardMaterial({ color: 0x9fc4d8, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.26, depthWrite: false }));
+  const soffit = keep(new T.MeshStandardMaterial({ color: 0xd9b88c, roughness: 0.6, emissive: night ? 0x6b4522 : 0x000000 }));
+  const pavilion = (bearing: number, width: number, floors: number, sweep: number) => {
+    const g = new T.Group(), body: T.BufferGeometry[] = [], posts: T.BufferGeometry[] = [], glass: T.BufferGeometry[] = [];
+    g.position.copy(at(bearing, 92)); g.rotation.y = -bearing;
+    body.push(box(width + 1, 7.6, 14, 0, 3.8, -2));
+    for (let f = 0; f < floors; f++) {
+      const w = width - f * sweep, y = 7.6 + f * 3.7, z = 4.6 - f * 1.5, map = room(f * 31 + Math.round(bearing * 10)), m = keep(new T.MeshBasicMaterial({ map, side: T.DoubleSide, color: night ? new T.Color(0.62, 0.6, 0.58) : new T.Color(0.3, 0.38, 0.46) })), pane = new T.Mesh(keep(new T.PlaneGeometry(w, 3.3)), m);
+      map.wrapS = T.RepeatWrapping; map.repeat.set(w / 44, 1);
+      pane.position.set(0, y + 1.75, z - 1.6); g.add(pane);
+      for (const e of [-1, 1]) { const wing = new T.Mesh(keep(new T.PlaneGeometry(9, 3.3)), m); wing.rotation.y = e * 0.62; wing.position.set(e * (w / 2 + 3.65), y + 1.75, z - 4.2); g.add(wing); }
+      posts.push(box(w + 4, 0.34, 3.6, 0, y, z), box(w + 4.4, 0.2, 0.2, 0, y + 1.16, z + 1.72));
+      glass.push(box(w + 4, 0.95, 0.05, 0, y + 0.66, z + 1.7));
+      for (let i = 0; i <= 12; i++) posts.push(box(0.16, 3.6, 0.2, -w / 2 + (i * w) / 12, y + 1.8, z - 1.45));
+      for (const e of [-1, 1]) { const end = new T.BoxGeometry(9, 0.34, 3); end.rotateY(e * 0.62); end.translate(e * (w / 2 + 4.4), y, z - 2.7); posts.push(end); }
+      body.push(box(w, 3.5, 9, 0, y + 1.75, z - 6.4));
+    }
+    // One long roof, lifted at the tips
+    const top = 7.6 + floors * 3.7, half = width / 2 + 7, shape = new T.Shape([[-half, 1.5], [-half * 0.55, 0.35], [0, 0], [half * 0.55, 0.35], [half, 1.5], [half - 0.5, 1.9], [half * 0.5, 1.25], [0, 0.95], [-half * 0.5, 1.25], [-half + 0.5, 1.9]].map(([x, y]) => new T.Vector2(x, y)));
+    const roof = new T.Mesh(keep(new T.ExtrudeGeometry(shape, { depth: 13, bevelEnabled: false })), frame); roof.position.set(0, top + 0.1, -7); g.add(roof);
+    const under = new T.Mesh(keep(new T.PlaneGeometry(width, 10)), soffit); under.rotation.x = Math.PI / 2; under.position.set(0, top + 0.05, 0); g.add(under);
+    g.add(new T.Mesh(keep(mergeGeometries(body)), dark), new T.Mesh(keep(mergeGeometries(posts)), frame), new T.Mesh(keep(mergeGeometries(glass)), rail));
+    scene.add(g);
+  };
+  pavilion(Math.PI, 36, 3, 2.4);
+  pavilion(0, 32, 2, 1.6);
+  const brick = keep(canvas(256, 256, (g) => {
+    g.fillStyle = "#5e3024"; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 1600; i++) { g.fillStyle = `rgba(${90 + random(i) * 60},${44 + random(i) * 26},${32 + random(i) * 16},.5)`; g.fillRect(random(i + 3) * 256, Math.floor(random(i + 5) * 64) * 4, 9, 3); }
+    for (let y = 0; y < 3; y++) for (let x = 0; x < 4; x++) { g.fillStyle = "#bba98c"; g.fillRect(x * 64 + 19, y * 84 + 21, 26, 46); g.fillStyle = random(x + y * 5 + 2) > 0.5 ? "#ffc478" : "#1a222e"; g.fillRect(x * 64 + 22, y * 84 + 24, 20, 40); g.fillStyle = "#bba98c"; g.fillRect(x * 64 + 31, y * 84 + 24, 2, 40); }
+  }));
+  const brickMat = keep(new T.MeshStandardMaterial({ map: brick, emissiveMap: brick, emissive: night ? 0x4c4038 : 0x000000, roughness: 0.9 })), slate = keep(new T.MeshStandardMaterial({ color: night ? 0x3a4150 : 0x5a6068, roughness: 0.8 })), walls: T.BufferGeometry[] = [], tiles: T.BufferGeometry[] = [], leaves: T.Matrix4[] = [];
+  const gable = (w: number, h: number, d: number) => { const g = new T.ExtrudeGeometry(new T.Shape([new T.Vector2(-w / 2, 0), new T.Vector2(w / 2, 0), new T.Vector2(0, h)]), { depth: d, bevelEnabled: false }); g.translate(0, 0, -d / 2); return g.toNonIndexed(); };
+  for (const end of [0, Math.PI]) for (let i = 0; i < 12; i++) {
+    const b = end - 0.42 + i * 0.076, p = at(b, 134 + random(i + end) * 14), w = 9 + random(i + 4) * 4, h = 11 + random(i + 7 + end) * 7, wallGeo = new T.BoxGeometry(w, h, 9).toNonIndexed(), cap = gable(w + 0.8, 3, 9.8);
+    wallGeo.rotateY(-b); wallGeo.translate(p.x, h / 2, p.z); cap.rotateY(-b); cap.translate(p.x, h, p.z); walls.push(wallGeo); tiles.push(cap);
+  }
+  // The spire
+  { const b = Math.PI + 0.245, p = at(b, 128), tower = new T.BoxGeometry(6, 27, 6).toNonIndexed(), cone = new T.ConeGeometry(4.1, 21, 8).toNonIndexed(); tower.rotateY(-b); tower.translate(p.x, 13.5, p.z); cone.translate(p.x, 37.5, p.z); walls.push(tower); tiles.push(cone); }
+  scene.add(new T.Mesh(keep(mergeGeometries(walls)), brickMat), new T.Mesh(keep(mergeGeometries(tiles)), slate));
+  for (const end of [0, Math.PI]) for (let i = 0; i < 150; i++) { const k = i + end * 90, p = at(end - 0.45 + random(k) * 0.9, 108 + random(k + 3) * 14, 5 + random(k + 5) * 9), s = 2 + random(k + 8) * 2.6; leaves.push(new T.Matrix4().compose(p, new T.Quaternion(), v3(s, s * 0.85, s))); }
+  const trees = keep(new T.InstancedMesh(keep(new T.IcosahedronGeometry(1, 1)), keep(new T.MeshStandardMaterial({ color: night ? 0x22331d : 0x48692f, roughness: 1, flatShading: true })), leaves.length));
+  leaves.forEach((m, i) => { trees.setMatrixAt(i, m); trees.setColorAt(i, tint.setRGB(0.7 + random(i) * 0.6, 0.75 + random(i + 1) * 0.45, 0.7)); });
+  scene.add(trees);
   // ---- sight screens, big screens, dugouts
   for (const s of [-1, 1]) scene.add(new T.Mesh(keep(box(14, 7.4, 0.5, 0, 3.8, 71.5 * s)), keep(new T.MeshStandardMaterial({ color: night ? 0x0b0d12 : 0xeeeeea, roughness: 0.95 }))));
   const board = document.createElement("canvas"); board.width = 512; board.height = 256;
   const boardTex = keep(new T.CanvasTexture(board)); boardTex.colorSpace = T.SRGBColorSpace;
-  for (const b of SCREENS) { const m = new T.Mesh(keep(new T.PlaneGeometry(17, 8.5)), glow(boardTex, night ? 1.35 : 0.9)), p = at(b, 83, 21.4); m.position.copy(p); m.rotation.y = -b; scene.add(m); const back = new T.Mesh(keep(new T.BoxGeometry(18, 9.4, 0.8)), steel); back.position.copy(at(b, 83.6, 21.4)); back.rotation.y = -b; scene.add(back); }
+  for (const { b, r, y, k } of SCREENS) { const m = new T.Mesh(keep(new T.PlaneGeometry(17 * k, 8.5 * k)), glow(boardTex, night ? 1.2 : 0.9)); m.position.copy(at(b, r, y)); m.rotation.y = -b; scene.add(m); const back = new T.Mesh(keep(new T.BoxGeometry(17 * k + 0.8, 8.5 * k + 0.8, 0.8)), dark); back.position.copy(at(b, r + 0.6, y)); back.rotation.y = -b; scene.add(back); const leg = new T.Mesh(keep(new T.BoxGeometry(1, y, 1)), dark); leg.position.copy(at(b, r + 0.7, y / 2)); scene.add(leg); }
   let shown = "";
   const say = (big: string, small: string, colour: string) => {
     if (shown === big + small) return;
@@ -290,11 +324,11 @@ normal=normalize((viewMatrix*vec4(normalize(vec3(n1.x*.8*fade,1.,-n1.y*.8*fade))
   const mast: T.BufferGeometry[] = [], bulbs = keep(new T.InstancedMesh(keep(new T.CircleGeometry(0.62, 12)), keep(new T.MeshBasicMaterial({ color: night ? new T.Color(9, 9.4, 10) : new T.Color(0.95, 0.97, 1), side: T.DoubleSide })), towers.length * 30));
   const halo = keep(canvas(256, 256, (g) => { const f = g.createRadialGradient(128, 128, 0, 128, 128, 128); f.addColorStop(0, "rgba(220,234,255,.85)"); f.addColorStop(0.12, "rgba(190,214,255,.32)"); f.addColorStop(0.45, "rgba(120,160,230,.07)"); f.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = f; g.fillRect(0, 0, 256, 256); }));
   towers.forEach((t, k) => {
-    mast.push(box(1.1, 46, 1.1, t.x, 23, t.z));
-    const o = new T.Object3D(); o.position.copy(t).setY(47); o.lookAt(0, 0, 0); o.updateMatrixWorld();
+    mast.push(box(1.1, 40, 1.1, t.x, 20, t.z));
+    const o = new T.Object3D(); o.position.copy(t).setY(38); o.lookAt(0, 0, 0); o.updateMatrixWorld();
     const plate = new T.BoxGeometry(11.4, 9, 0.5); plate.applyMatrix4(o.matrixWorld); mast.push(plate);
     for (let i = 0; i < 30; i++) { dummy.position.set(((i % 6) - 2.5) * 1.75, (Math.floor(i / 6) - 2) * 1.65, 0.4); dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(1); dummy.updateMatrix(); bulbs.setMatrixAt(k * 30 + i, dummy.matrix.premultiply(o.matrixWorld)); }
-    if (night) { const s = new T.Sprite(keep(new T.SpriteMaterial({ map: halo, blending: T.AdditiveBlending, depthWrite: false, fog: false, opacity: 0.8 }))); s.scale.setScalar(46); s.position.copy(t).setY(47).multiplyScalar(0.985); scene.add(s); }
+    if (night) { const s = new T.Sprite(keep(new T.SpriteMaterial({ map: halo, blending: T.AdditiveBlending, depthWrite: false, fog: false, opacity: 0.8 }))); s.scale.setScalar(46); s.position.copy(t).setY(38).multiplyScalar(0.985); scene.add(s); }
   });
   scene.add(new T.Mesh(keep(mergeGeometries(mast)), steel), bulbs);
   // ---- crowd: thousands of lit cards, each with its own seat, shirt and temper
@@ -308,7 +342,7 @@ normal=normalize((viewMatrix*vec4(normalize(vec3(n1.x*.8*fade,1.,-n1.y*.8*fade))
       const p = at(b, r, o.y + k * o.rise);
       seatsAt.push(p.x, p.y, p.z);
       seeds.push(random(q + 0.3), random(q + 0.7), random(q + 0.9), b);
-      const mine = Math.sin(b * 3 + 1) > 0.1 ? H : A, c = random(q + 0.5) < 0.42 ? mine : casual[Math.floor(random(q + 0.11) * 7)];
+      const mine = Math.sin(b * 3 + 1) > 0.1 ? H : A, c = random(q + 0.5) < 0.27 ? mine : casual[Math.floor(random(q + 0.11) * 7)];
       shirts.push(c.r, c.g, c.b);
     }
   }
@@ -334,8 +368,8 @@ normal=normalize((viewMatrix*vec4(normalize(vec3(n1.x*.8*fade,1.,-n1.y*.8*fade))
       lum=(.62+.5*seed.y)*(.75+.25*smoothstep(0.,14.,seat.y));spark=step(.9965,fract(seed.x*91.7+floor(time*7.)*.1031+seed.z))*step(.55,uv.y);
       vec4 mv=viewMatrix*vec4(w,1.);depth=-mv.z;gl_Position=projectionMatrix*mv;}`,
     fragmentShader: `varying vec2 q;varying vec3 tint;varying float lum;varying float spark;varying float depth;uniform sampler2D sheet;uniform float night,cheer;
-      void main(){vec4 c=texture2D(sheet,q);if(c.a<.45)discard;float k=smoothstep(.04,.16,min(c.r,c.b)-c.g);vec3 t2=mix(vec3(dot(tint,vec3(.3,.6,.1))),tint,.72);vec3 a=mix(c.rgb*1.25,t2*max(c.r,c.b)*1.45,k);
-      a*=lum*mix(1.25,.72,night);a=mix(a,mix(vec3(.45,.58,.68),vec3(.010,.016,.032),night),1.-exp(-depth*depth*mix(.0000014,.0000036,night)));gl_FragColor=vec4(a,1.);
+      void main(){vec4 c=texture2D(sheet,q);if(c.a<.45)discard;float k=smoothstep(.04,.16,min(c.r,c.b)-c.g);vec3 t2=mix(vec3(dot(tint,vec3(.3,.6,.1))),tint,.55);vec3 a=mix(c.rgb*1.25,t2*max(c.r,c.b)*1.45,k);
+      a*=lum*mix(1.12,.62,night)*(.72+.56*fract(lum*37.3));a=mix(a,mix(vec3(.45,.58,.68),vec3(.010,.016,.032),night),1.-exp(-depth*depth*mix(.0000014,.0000036,night)));gl_FragColor=vec4(a,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
       }`,
@@ -366,7 +400,7 @@ export function lampShadows(scene: T.Scene, count: number, night: boolean) {
   const rays = night ? 3 : 0, streak = new T.InstancedMesh(long, new T.MeshBasicMaterial({ map: tex, opacity: 0.55, ...opt }), Math.max(1, count * rays)), feet = new T.InstancedMesh(round, new T.MeshBasicMaterial({ map: spot, opacity: 0.55, ...opt }), count * 2), o = new T.Object3D();
   streak.visible = rays > 0;
   for (const m of [streak, feet]) { m.frustumCulled = false; m.renderOrder = 1; scene.add(m); }
-  const turns = [1.25 + Math.PI, -2.72 + Math.PI, 0.42 + Math.PI];
+  const turns = [1.5 + Math.PI, -2.81 + Math.PI, 0.33 + Math.PI];
   return {
     set(i: number, x: number, z: number, h: number, foot: T.Vector3[]) {
       for (let k = 0; k < rays; k++) { o.position.set(x, 0.013, z); o.rotation.set(0, Math.PI - turns[k], 0); o.scale.set(1, 1, Math.max(0.25, h)); o.updateMatrix(); streak.setMatrixAt(i * rays + k, o.matrix); }

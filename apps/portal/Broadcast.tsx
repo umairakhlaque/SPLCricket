@@ -5,9 +5,10 @@ function Mind({ v }: { v?: number }) {
   if (v === undefined) return null;
   return <i className={"mind " + (v <= 20 ? "low" : v <= 60 ? "mid" : "high")} role="img" aria-label={"Confidence " + Math.round(v) + ", " + confidenceState(v)} title={"Confidence " + Math.round(v) + " · " + confidenceState(v)}><u style={{ width: v + "%" }} /></i>;
 }
-export function ScoreBar(p: { code: string; colour: string; rival: string; runs: number; wickets: number; overs: string; striker: Line; partner: Line; bowler: { name: string; figures: string }; note: string; over: string[]; free: boolean }) {
+export function ScoreBar(p: { code: string; colour: string; rival: string; runs: number; wickets: number; overs: string; striker: Line; partner: Line; bowler: { name: string; figures: string }; note: string; over: string[]; free: boolean; confidence?: number; timing?: string }) {
   return (
     <div className="bar" role="region" aria-label="Score" style={{ "--team": p.colour } as React.CSSProperties}>
+      <div className="bar-live"><b>SPL</b><em>LIVE</em></div>
       <div className="bar-team"><b>{p.code}</b><small>v {p.rival}</small></div>
       <div className="bar-score"><b>{p.runs}<i>/</i>{p.wickets}</b><small>{p.overs}</small></div>
       <div className="bar-bat">
@@ -21,6 +22,8 @@ export function ScoreBar(p: { code: string; colour: string; rival: string; runs:
         </div>
       </div>
       <div className="bar-note">{p.free ? <strong>FREE HIT</strong> : p.note}</div>
+      {p.confidence !== undefined && <div className="bar-mind"><span>Confidence <b>{Math.round(p.confidence)}</b>/100</span><i><u style={{ width: p.confidence + "%" }} /></i></div>}
+      {p.timing && <div className={"bar-time " + (p.timing === "Perfect" ? "good" : p.timing === "No shot" ? "" : "off")}><b>{({ Perfect: "Good timing", Early: "Early", Late: "Late", Missed: "Missed" } as Record<string, string>)[p.timing] ?? p.timing}</b></div>}
     </div>
   );
 }

@@ -1,6 +1,17 @@
-# Solihull Premier League · V10.1 development build
+# Solihull Premier League · V10.2 development build
 
 Use Node 24 or newer. Run `npm ci`, then `npm run dev`. Open the printed address in a WebGL 2 browser. Run `npm test`, `npm run build` and `node harness.mjs` for match checks, the production bundle and two 240 Hz JSON traces. The Vite dev and preview servers host the in-memory room endpoint. Static hosting supports local play only.
+
+## V10.2 concept look
+
+- **Ground.** Twilight sky, glazed pavilions at both ends, floodlight towers in shot, and a brick town with a spire behind. All of it is generated in code or uses assets already in the repository.
+- **Shot fan.** The aimed sector is lit on the grass. White rays show the real gaps in the current field. They are guidance, not guaranteed landing points.
+- **Cameras.** Bowling is seen over the bowler's shoulder.
+- **Score bar.** Adds the striker's confidence out of 100 and a timing label.
+- **Ball paths.** After each ball, a plan view shows every delivery of the over, sampled from the simulated flight. Its width is stretched so swing and turn can be read.
+- **Aim dial.** Drag it to aim, on touch or mouse.
+
+The renderer is WebGL 2. WebGPU is not implemented: the grass, crowd, sky and finishing effects use WebGL shaders that the WebGPU renderer cannot run.
 
 ## V10.1 cricket intelligence
 

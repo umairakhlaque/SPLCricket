@@ -21,10 +21,11 @@ import { prepareSquads } from "../../games/spl-t20-cricket/src/attributes";
 import { confidenceBook } from "../../games/spl-t20-cricket/src/confidence";
 import { planDelivery, planField, chooseShot, zoneOf, type Seen } from "../../games/spl-t20-cricket/src/tactics";
 import { tuning, difficulties, confidenceState, type Difficulty } from "../../games/spl-t20-cricket/src/tuning";
-import { BallMeter, Feedback, type BallRead, type Report } from "./Readouts";
+import { BallMeter, BallPaths, Feedback, type BallPath, type BallRead, type Report } from "./Readouts";
 import { cameras, qualities, view, distance } from "../../games/spl-t20-cricket/src/view";
 import {
   predict,
+  flight,
   measure,
   expectedTurn,
   spinTurn,
@@ -110,6 +111,7 @@ function Game({
     otherEye: 40,
     ball: null as BallRead | null,
     report: null as Report | null,
+    paths: [] as BallPath[],
     preview: false,
     aimed: "",
     pace: 135,
@@ -459,6 +461,7 @@ function Game({
         // Name the stroke only from what the marker already shows.
         aimed: d.revealed && !event && team === setup.home ? strokeFor({ ...d, ...planned }, angle, strokeKeys[stroke], loft) : "",
         report,
+        paths,
         ball: readBall(),
         pace: Math.round(speedKmh(d)),
         preset,
@@ -488,6 +491,9 @@ function Game({
       settled = true;
       const mind = book.record(batter, other, event, shot);
       seen.push({ batter, stroke: event.stroke, runs: event.runs, plan: d.plan ?? "", zone: zoneOf(shot?.angle ?? 0, !!d.left), out: ["Bowled", "Caught", "LBW", "Run out"].includes(event.result) });
+      // The path drawn afterwards is the flight that was simulated, sampled from release to the bat.
+      const over = Math.floor(state.balls / 6), out = arrival(d), pitch = d.length > 8.6 ? null : flight(d, bounceTime(d));
+      paths = [...paths.filter((p) => p.over === over), { over, bounce: pitch && [pitch.z, pitch.x], line: Array.from({ length: 19 }, (_, i) => { const q = flight(d, release + ((out - release) * i) / 18); return [q.z, q.x] as [number, number]; }) }];
       const late = shot ? shot.timing / event.window : 0;
       report = {
         timing: !shot || event.left || !event.played ? "No shot" : event.missed && Math.abs(late) > 1 ? "Missed" : Math.abs(late) < 0.34 ? "Perfect" : late < 0 ? "Early" : "Late",
@@ -506,7 +512,7 @@ function Game({
       const at = (power: number) => Math.round(speedKmh({ ...d, power, variation: 0, effort: false }));
       return { kind, spin, low: at(spin ? 60 : 65), high: at(spin ? 70 : 97), ...speeds, expected: spin ? Math.abs(expectedTurn(stock)) : 0, rpm: spin ? spinTurn(stock).rpm : 0, arrow: spin && (bowling || tuning.turnArrows.includes(setup.difficulty)) ? spinTurn(d).sign * (cam === 2 ? -1 : 1) : 0 };
     }
-    let planned = { line: 0, length: 5 };
+    let planned = { line: 0, length: 5 }, paths: BallPath[] = [];
     function advance() {
       if (!event) return;
       settle();
@@ -677,9 +683,9 @@ function Game({
         (stage === "Ready" || (stage === "Live" && !event))
       ) {
         // The downswing has begun: aim and stroke are locked.
-        if (stage === "Live" && shot && time > arrival(d) - tuning.commit && (key.startsWith("arrow") || setup.assist)) return;
-        if (key.startsWith("arrow")) {
-          const direction = steer(angle, key);
+        if (stage === "Live" && shot && time > arrival(d) - tuning.commit && (/^(arrow|aim:)/.test(key) || setup.assist)) return;
+        if (/^(arrow|aim:)/.test(key)) {
+          const direction = key.startsWith("aim:") ? Number(key.slice(4)) : steer(angle, key);
           if (direction !== undefined) {
             angle = direction;
             d.foot = foot = Math.sin(angle) * tuning.stride;
@@ -725,6 +731,7 @@ function Game({
         wear = 0;
         book = confidenceBook(limit / 6);
         seen = [];
+        paths = [];
         walk();
         return;
       }
@@ -1306,6 +1313,8 @@ function Game({
           bowler={{ name: surname(hud.intro[2]), figures: figures() }}
           over={thisOver}
           free={s.freeHit}
+          confidence={stage === "Over" || stage === "Full time" ? undefined : hud.eye}
+          timing={batting && stage === "Result" ? hud.report?.timing : undefined}
           note={hud.target > 0 ? "Need " + Math.max(0, hud.target - s.runs) + " off " + (hud.limit - s.balls) : "Run rate " + (s.balls ? ((s.runs * 6) / s.balls).toFixed(1) : "0.0")}
         />
       )}
@@ -1320,6 +1329,7 @@ function Game({
         <div className="readline">{hud.hint}</div>
       )}
       {stage === "Result" && hud.report && detail !== "Off" && <Feedback report={hud.report} ball={hud.ball} brief={detail === "Brief"} />}
+      {stage === "Result" && detail === "Full" && hud.paths.length > 0 && <BallPaths paths={hud.paths} />}
       {stage === "Review" && hud.review && (
         <div className="review">
           <h3>Third umpire</h3>
@@ -1446,7 +1456,7 @@ function Game({
         </div>
       )}
       {(ready || (live && !hud.party)) && (
-        <div className={"guide" + (live ? " live" : "")}>
+        <div className={"guide" + (live ? " live" : "") + (batting && hud.phase !== "FIELDING_AND_RUNNING" ? " aimable" : "")}>
           <div className="eyebrow">
             {batting
               ? setup.assist
@@ -1485,9 +1495,9 @@ function Game({
                 {Math.round((hud.angle * 180) / Math.PI)}° ·{" "}
                 {hud.aimed || direction}
               </h3>
-              <Compass angle={hud.angle}/>
+              <Compass angle={hud.angle} onAim={(a) => command.current("aim:" + a)} />
               {ready && (
-                <div className="row">
+                <div className="row arrows9">
                   {["←", "↑", "↓", "→"].map((label, i) => (
                     <button
                       key={label}

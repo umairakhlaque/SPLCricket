@@ -70,19 +70,30 @@ export function view(canvas: HTMLCanvasElement, assets: Assets, cast: Cast) {
   const flat = (o: T.Mesh, order: number) => { o.rotation.x = -Math.PI / 2; o.renderOrder = order; scene.add(o); return o; };
   const basic = (o: T.MeshBasicMaterialParameters) => new T.MeshBasicMaterial({ transparent: true, depthWrite: false, toneMapped: false, side: T.DoubleSide, ...o });
   const ballShade = flat(new T.Mesh(new T.CircleGeometry(0.07, 20), basic({ color: 0x000000, opacity: 0.5 })), 3);
-  const marker = flat(new T.Mesh(new T.RingGeometry(0.165, 0.225, 48), basic({ color: 0xffd23c, opacity: 0.95 })), 4) as T.Mesh<T.RingGeometry, T.MeshBasicMaterial>;
-  const centre = flat(new T.Mesh(new T.CircleGeometry(0.17, 40), basic({ color: 0xffd23c, opacity: 0.32 })), 4) as T.Mesh<T.CircleGeometry, T.MeshBasicMaterial>;
-  const guide = document.createElement("canvas");
-  guide.width = 256; guide.height = 1024;
-  const ink = guide.getContext("2d")!, beam = ink.createLinearGradient(0, 150, 0, 1000);
-  beam.addColorStop(0, "rgba(94,255,216,.75)"); beam.addColorStop(1, "rgba(94,255,216,0)");
-  ink.fillStyle = beam;
-  ink.fill(new Path2D("M96 170 L160 170 L134 1000 L122 1000Z"));
-  ink.fillStyle = "#d6fff3";
-  ink.fill(new Path2D("M128 20 L226 196 L128 148 L30 196 Z"));
-  const guideMap = new T.CanvasTexture(guide);
-  guideMap.colorSpace = T.SRGBColorSpace;
-  const arrow = flat(new T.Mesh(new T.PlaneGeometry(0.8, 4.4), basic({ map: guideMap })), 2) as T.Mesh<T.PlaneGeometry, T.MeshBasicMaterial>;
+  const marker = flat(new T.Mesh(new T.RingGeometry(0.165, 0.225, 48), basic({ color: new T.Color(1.5, 0.95, 0.16), opacity: 0.95 })), 4) as T.Mesh<T.RingGeometry, T.MeshBasicMaterial>;
+  const centre = flat(new T.Mesh(new T.CircleGeometry(0.17, 40), basic({ color: new T.Color(1.35, 0.8, 0.12), opacity: 0.5 })), 4) as T.Mesh<T.CircleGeometry, T.MeshBasicMaterial>;
+  // ---- shot fan: the aimed sector, and a ray through every real gap in the field
+  const FAN = 27, paintFan = (w: number, h: number, paint: (g: CanvasRenderingContext2D) => void) => { const c = document.createElement("canvas"); c.width = w; c.height = h; paint(c.getContext("2d")!); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 8; return t; };
+  const floorMap = paintFan(1024, 1024, (g) => { const f = g.createRadialGradient(512, 512, 30, 512, 512, 508); f.addColorStop(0, "rgba(60,235,190,0)"); f.addColorStop(0.35, "rgba(60,235,190,.16)"); f.addColorStop(0.97, "rgba(60,235,190,.30)"); f.addColorStop(0.985, "rgba(150,255,225,.75)"); f.addColorStop(1, "rgba(60,235,190,0)"); g.fillStyle = f; g.beginPath(); g.arc(512, 512, 510, 0, 7); g.fill(); });
+  const wedgeMap = paintFan(512, 1024, (g) => { const f = g.createLinearGradient(0, 1024, 0, 0); f.addColorStop(0, "rgba(70,255,205,.0)"); f.addColorStop(0.16, "rgba(70,255,205,.62)"); f.addColorStop(1, "rgba(70,255,205,.42)"); g.fillStyle = f; g.beginPath(); g.moveTo(256, 1024); g.arc(256, 1024, 1016, -Math.PI / 2 - 0.13, -Math.PI / 2 + 0.13); g.closePath(); g.fill(); g.strokeStyle = "rgba(190,255,235,.95)"; g.lineWidth = 9; g.beginPath(); g.moveTo(256, 960); g.lineTo(256, 96); g.stroke(); g.fillStyle = "#dcfff4"; g.beginPath(); g.moveTo(256, 28); g.lineTo(302, 138); g.lineTo(256, 112); g.lineTo(210, 138); g.fill(); });
+  const rayMap = paintFan(64, 1024, (g) => { const f = g.createLinearGradient(0, 1024, 0, 0); f.addColorStop(0, "rgba(220,255,245,0)"); f.addColorStop(0.3, "rgba(220,255,245,.6)"); f.addColorStop(1, "rgba(220,255,245,.9)"); g.strokeStyle = f; g.lineWidth = 7; g.beginPath(); g.moveTo(32, 1024); g.lineTo(32, 40); g.stroke(); g.lineWidth = 9; g.beginPath(); g.moveTo(10, 62); g.lineTo(32, 14); g.lineTo(54, 62); g.stroke(); });
+  const fan = new T.Group(), fanMat = (map: T.Texture) => basic({ map });
+  const disc = new T.Mesh(new T.PlaneGeometry(FAN * 2, FAN * 2), fanMat(floorMap)), wedge = new T.Mesh(new T.PlaneGeometry(FAN / 2, FAN).translate(0, FAN / 2, 0), fanMat(wedgeMap));
+  const rayGeo = new T.PlaneGeometry(1.5, FAN).translate(0, FAN / 2, 0), rayMat = fanMat(rayMap), rays = Array.from({ length: 7 }, () => new T.Mesh(rayGeo, rayMat));
+  disc.renderOrder = 1; wedge.renderOrder = 2; rays.forEach((m) => (m.renderOrder = 2));
+  fan.add(disc, wedge, ...rays);
+  fan.rotation.x = -Math.PI / 2;
+  fan.position.set(0, 0.028, 8.35);
+  scene.add(fan);
+  let gapKey = "";
+  /** Rays point where no fielder stands within about 13 degrees. */
+  function gaps(d: Delivery) {
+    const key = (d.preset ?? "") + !!d.left;
+    if (key === gapKey) return;
+    gapKey = key;
+    const a = formation(d.preset, d.left).map(([x, z]) => Math.atan2(x, 8.35 - z)).sort((p, q) => p - q), list = a.map((v, i) => { const n = i + 1 < a.length ? a[i + 1] : a[0] + 2 * Math.PI; return { mid: (v + n) / 2, size: n - v }; }).filter((g) => g.size > 0.46).sort((p, q) => q.size - p.size);
+    rays.forEach((m, i) => { m.visible = !!list[i]; if (list[i]) m.rotation.z = -list[i].mid; });
+  }
   const track = new T.InstancedMesh(new T.SphereGeometry(0.036, 10, 8), new T.MeshBasicMaterial({ color: 0xff3d5a, toneMapped: false }), 110);
   track.frustumCulled = false;
   scene.add(track);
@@ -252,14 +263,15 @@ export function view(canvas: HTMLCanvasElement, assets: Assets, cast: Cast) {
     wickets[1].set(-1, 0, 0);
     // ---- guides
     const aiming = aim !== undefined;
-    arrow.visible = aiming && !replay;
-    if (aiming) { const back = Math.max(0, -Math.cos(aim)), l = 4.4 - 2.5 * back; arrow.scale.set(1 - 0.3 * back, l / 4.4, 1); arrow.position.set((Math.sin(aim) * l) / 2, 0.03, 8.35 - (Math.cos(aim) * l) / 2); arrow.rotation.z = -aim; arrow.material.opacity = 0.85 * (1 - 0.7 * smoothstep(time, release - 0.24, release + 0.12)); }
+    const fade = 1 - smoothstep(time, release - 0.3, release + 0.1);
+    fan.visible = aiming && !replay && !walk && !event && fade > 0;
+    if (fan.visible) { gaps(d); wedge.rotation.z = -aim!; (disc.material as T.MeshBasicMaterial).opacity = 0.6 * fade; (wedge.material as T.MeshBasicMaterial).opacity = 0.9 * fade; rayMat.opacity = 0.55 * fade; }
     // The marker is fixed when the bowler commits. Execution error moves the ball, never the marker.
     const spot = d.mark ?? predict(d), full = spot.full, aimed = d.mark ? !!d.revealed : time === 0 ? !aiming : time >= 0.42;
     marker.visible = centre.visible = aimed && !replay && !walk && !event && time < bounceTime(d) + 0.05;
     // Full toss: an upright hoop where the ball will arrive.
-    const far = index === 2 ? 2 : 1.25;
-    for (const m of [marker, centre]) { m.position.set(spot.x, full ? Math.max(0.24, spot.y) : 0.024, full ? 8.45 : spot.z); m.rotation.x = full ? 0 : -Math.PI / 2; m.scale.setScalar(far); m.material.color.set(full ? 0xff7a3c : 0xffd23c); }
+    const far = index === 2 ? 1.9 : 1.5;
+    for (const m of [marker, centre]) { m.position.set(spot.x, full ? Math.max(0.24, spot.y) : 0.024, full ? 8.45 : spot.z); m.rotation.x = full ? 0 : -Math.PI / 2; m.scale.setScalar(far); m.material.color.setRGB(1.5, full ? 0.42 : 0.92, 0.14); }
     track.visible = review;
     if (review) { for (let i = 0; i < 110; i++) { const q = flight(d, release + ((at - release) * 1.083 * i) / 109); dummy.position.set(q.x, q.y, q.z); dummy.updateMatrix(); track.setMatrixAt(i, dummy.matrix); } track.instanceMatrix.needsUpdate = true; }
     bursts.start();
@@ -299,8 +311,10 @@ export function view(canvas: HTMLCanvasElement, assets: Assets, cast: Cast) {
     }
     keeper.root.visible = !(index === 0 && !replay && (!event || delta < 0.35)) || walk;
     umpires[0].root.visible = !(index === 2 && (time < release + 0.6 || !event)) || replay;
-    const slim = width / height < 0.8, pro = V((slim ? 0.35 : 0.95) * hand, 2.02, 13.7), proTo = V((slim ? -0.05 : 0.1) * hand, 1.02, 3);
+    const slim = width / height < 0.8, pro = V((slim ? 0.35 : 0.92) * hand, 2.0, 13.3), proTo = V((slim ? -0.05 : 0.12) * hand, slim ? 1.1 : 1.3, 3);
     const head = batter.headAt(), heading = event && !event.missed ? V(Math.sin(event.direction), 0, -Math.cos(event.direction)) : V(0, 0, -1), reach = V(p.x - contact.x, 0, p.z - contact.z).length();
+    /** Over the bowler's shoulder. It stops at release so the bowler follows through into the picture. */
+    const lead = time < release ? lerp(-17, -9.2, clamp(time / release, 0, 1)) : -9.2, aside = d.leftArm ? 0.95 : -0.95, back = V(aside, 1.92, lead - 3.1), backTo = V(aside * 0.1, 1.45, 8.8);
     /** Rides up behind the shot with the crowd ahead of it. */
     const chase = (): [T.Vector3, T.Vector3, number] => {
       const lateral = V(heading.z, 0, -heading.x).multiplyScalar(3.2 * hand), eye = V(contact.x, 0, contact.z).addScaledVector(heading, Math.max(-9, reach * 0.52 - 9)).add(lateral).setY(3.2 + Math.min(9, reach * 0.12)), to = p.clone(); to.y = Math.max(0.8, p.y * 0.92);
@@ -318,16 +332,16 @@ export function view(canvas: HTMLCanvasElement, assets: Assets, cast: Cast) {
       if (big) shoot(V(-0.4 * hand - 2.5 + done * 0.1, 1.28, 6.1), V(-0.38 * hand, 1.36, 8.75), 33);
       else { const f = event.result === "Bowled" || event.fielder < 0 ? bowler.headAt() : event.fielder === 9 ? keeper.headAt() : field[event.fielder].headAt(), n = V(f.x, 0, f.z - 4).normalize(); shoot(event.result === "Bowled" ? V(1.6, 1.3, f.z + 4.4) : V(f.x - n.x * 4.2 + 1, 1.6, f.z - n.z * 4.2), V(f.x, 1.3, f.z), 36); }
     } else if (event && !event.missed && delta > 0 && (index === 0 || index === 2 || index === 7)) {
-      const [eye, to, fov] = chase(), w = smoothstep(delta, 0.05, 0.75), a = index === 2 ? V(-1.75, 3.25, -21) : index === 7 ? V(-4, 2.3, 13) : pro, b = index === 2 ? V(0, 1, 6) : index === 7 ? V(0, 1, 7) : proTo;
-      shoot(a.clone().lerp(eye, w), b.clone().lerp(to, smoothstep(delta, 0, 0.35)), lerp(37, fov, w));
+      const [eye, to, fov] = chase(), w = smoothstep(delta, 0.05, 0.75), a = index === 2 ? back.clone() : index === 7 ? V(-4, 2.3, 13) : pro, b = index === 2 ? backTo.clone() : index === 7 ? V(0, 1, 7) : proTo;
+      shoot(a.clone().lerp(eye, w), b.clone().lerp(to, smoothstep(delta, 0, 0.35)), lerp(index === 2 ? 42 : 41, fov, w));
     } else if (index === 1) shoot(V(head.x + 0.06 * hand, head.y + 0.08, head.z - 0.16), V(0, 0.9, 0), 58);
-    else if (index === 2) { const z = smoothstep(time, 0, 1.25); shoot(V(-0.9 * z, 7.4 - 4.1 * z, -15 - 9 * z), V(0, 0.5 + 0.5 * z, 4 + 2 * z), 30); }
+    else if (index === 2) { const z = smoothstep(time, 0, 0.7); shoot(V(0, 7.4, -15).lerp(back, z), V(0, 0.5, 4).lerp(backTo, z), lerp(30, 42, z)); }
     else if (index === 3) shoot(V(17, 13, 24), V(p.x * 0.3, 0, p.z * 0.3), 40);
     else if (index === 4) shoot(V(0.2, 0.8, 10.35), V(0, 0.75, -3), 46);
     else if (index === 5) shoot(V(1.7 * hand, 0.2, 5.2), V(-0.15 * hand, 0.98, 9), 42);
     else if (index === 7) shoot(V(-4, 2.3, 13), V(0, 1, 7), 40);
     else if (index === 8) shoot(p.clone().add(V(2.2, 1.6, 4.2)), p, 44);
-    else shoot(pro, proTo, 37);
+    else shoot(pro, proTo, 41);
     if (running && phase === "FIELDING_AND_RUNNING" && !party) { const w = Math.min(width * 0.36, height * 0.6), h = w * 0.36; shoot(V(13, 3.6, 0), V(0, 0.7, 0), 34, [width * 0.018, height * (width <= 760 ? 0.66 : 0.6), w, h]); }
     void debug;
   }
@@ -336,8 +350,8 @@ export function view(canvas: HTMLCanvasElement, assets: Assets, cast: Cast) {
     dispose() {
       for (const r of rigs) r.dispose();
       park.dispose(); shadows.dispose(); bloom.dispose(); target.dispose(); composer.dispose();
-      for (const o of [bat.group, spare.group, ball, trophy, track, trail.mesh, arrow, marker, centre, ballShade, ...wickets.map((w) => w.group)]) o.traverse((m) => { if (m instanceof T.Mesh) { m.geometry.dispose(); (m.material as T.Material).dispose(); } });
-      guideMap.dispose();
+      for (const o of [bat.group, spare.group, ball, trophy, track, trail.mesh, marker, centre, ballShade, ...wickets.map((w) => w.group)]) o.traverse((m) => { if (m instanceof T.Mesh) { m.geometry.dispose(); (m.material as T.Material).dispose(); } });
+      fan.traverse((m) => { if (m instanceof T.Mesh) { m.geometry.dispose(); (m.material as T.MeshBasicMaterial).map?.dispose(); (m.material as T.Material).dispose(); } });
       renderer.dispose();
     },
   };
